@@ -1,0 +1,371 @@
+/**
+ * COSMIC CHESS — end-to-end smoke test.
+ *
+ * Builds nothing; it expects `dist/` to exist (npm run build) and starts
+ * `vite preview` itself. Uses the locally installed Google Chrome.
+ *
+ *   node scripts/e2e.mjs
+ *
+ * Screenshots are written to /tmp/cosmic-chess-shots.
+ */
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync } from 'node:fs'
+import puppeteer from 'puppeteer-core'
+
+const PORT = 4173
+const BASE = `http://localhost:${PORT}/`
+const SHOTS = '/tmp/cosmic-chess-shots'
+const CHROME =
+  process.env.CHROME_PATH ||
+  ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium'].find((p) => existsSync(p))
+
+if (!CHROME) {
+  console.error('Chrome not found; set CHROME_PATH.')
+  process.exit(1)
+}
+if (!existsSync('dist/index.html')) {
+  console.error('dist/ is missing — run `npm run build` first.')
+  process.exit(1)
+}
+mkdirSync(SHOTS, { recursive: true })
+
+let passed = 0
+const failures = []
+function check(name, condition, detail = '') {
+  if (condition) {
+    passed += 1
+    console.log(`  ✓ ${name}`)
+  } else {
+    failures.push(`${name}${detail ? ` — ${detail}` : ''}`)
+    console.log(`  ✗ ${name}${detail ? ` — ${detail}` : ''}`)
+  }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+async function waitFor(fn, timeout = 15000, interval = 120) {
+  const start = Date.now()
+  while (Date.now() - start < timeout) {
+    if (await fn()) return true
+    await sleep(interval)
+  }
+  return false
+}
+
+const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], {
+  stdio: 'ignore',
+  detached: false,
+})
+await sleep(1800)
+
+const browser = await puppeteer.launch({
+  executablePath: CHROME,
+  headless: 'new',
+  args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'],
+})
+
+const errors = []
+const page = await browser.newPage()
+await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 })
+page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`))
+page.on('console', (msg) => {
+  if (msg.type() === 'error') errors.push(`console: ${msg.text()}`)
+})
+
+async function boardCenter(square) {
+  return page.evaluate((sq) => {
+    const board = document.getElementById('board')
+    const rect = board.getBoundingClientRect()
+    const size = rect.width / 8
+    const files = 'abcdefgh'
+    const col = files.indexOf(sq[0])
+    const rank = Number(sq[1]) - 1
+    const flipped = document.body.dataset.orientation === 'b'
+    const dc = flipped ? 7 - col : col
+    const dr = flipped ? rank : 7 - rank
+    return { x: rect.left + (dc + 0.5) * size, y: rect.top + (dr + 0.5) * size }
+  }, square)
+}
+
+async function clickSquare(square) {
+  const { x, y } = await boardCenter(square)
+  await page.mouse.click(x, y)
+  await sleep(90)
+}
+
+try {
+  const newGameLabel = () => page.$eval('#btn-new-game [data-i18n="menu.newGame"]', (el) => el.textContent.trim())
+
+  console.log('\nLanguage')
+  await page.goto(BASE, { waitUntil: 'networkidle2' })
+
+  // Auto-detection from navigator.languages (fresh context, no stored choice).
+  for (const [tag, expected] of [
+    ['ru-RU', 'НОВАЯ ИГРА'],
+    ['en-US', 'NEW GAME'],
+  ]) {
+    const probe = await browser.newPage()
+    await probe.evaluateOnNewDocument((locale) => {
+      Object.defineProperty(navigator, 'language', { get: () => locale })
+      Object.defineProperty(navigator, 'languages', { get: () => [locale] })
+    }, tag)
+    await probe.goto(BASE, { waitUntil: 'domcontentloaded' })
+    await probe.waitForSelector('#btn-new-game [data-i18n="menu.newGame"]')
+    const label = await probe.$eval('#btn-new-game [data-i18n="menu.newGame"]', (el) => el.textContent.trim())
+    check(`browser locale ${tag} selects ${expected}`, label === expected, label)
+    await probe.close()
+  }
+
+  await page.waitForSelector('#screen-menu [data-lang="ru"]')
+  await page.click('#screen-menu [data-lang="ru"]')
+  await sleep(150)
+  check('manual language switch translates instantly', (await newGameLabel()) === 'НОВАЯ ИГРА')
+  check('html lang follows the chosen language', (await page.$eval('html', (el) => el.lang)) === 'ru')
+  check(
+    'fullscreen button is translated',
+    (await page.$eval('#btn-fullscreen', (el) => el.getAttribute('aria-label'))) === 'Включить полноэкранный режим',
+  )
+  await page.reload({ waitUntil: 'networkidle2' })
+  check('manual language choice survives a reload', (await newGameLabel()) === 'НОВАЯ ИГРА')
+  await page.click('#screen-menu [data-lang="en"]')
+  await sleep(150)
+  check('switching back to English works without reload', (await newGameLabel()) === 'NEW GAME')
+
+  console.log('\nMenu')
+  check('menu is visible', await page.$eval('#screen-menu', (el) => el.classList.contains('is-active')))
+  check(
+    'title renders',
+    (await page.$eval('.brand-title', (el) => el.textContent.replace(/\s+/g, ''))) === 'COSMICCHESS',
+  )
+  check('starfield canvas has pixels', await page.$eval('#starfield', (c) => c.width > 100 && c.height > 100))
+  await page.screenshot({ path: `${SHOTS}/01-menu.png` })
+
+  console.log('\nSetup → game')
+  await page.click('#btn-new-game')
+  check('setup screen opens', await page.$eval('#screen-setup', (el) => el.classList.contains('is-active')))
+  await waitFor(async () =>
+    page.evaluate(() => document.getAnimations().every((a) => a.playState === 'finished')),
+  2000,
+  )
+  await sleep(120)
+  const setupBox = await page.$eval('.panel--setup', (el) => {
+    const r = el.getBoundingClientRect()
+    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: innerWidth, h: innerHeight }
+  })
+  check(
+    'setup dialog is centered',
+    Math.abs(setupBox.left - (setupBox.w - setupBox.right)) < 3 &&
+      Math.abs(setupBox.top - (setupBox.h - setupBox.bottom)) < 3,
+    JSON.stringify(setupBox),
+  )
+  check(
+    'setup dialog fits the viewport',
+    setupBox.top >= -1 && setupBox.bottom <= setupBox.h + 1 && setupBox.left >= -1 && setupBox.right <= setupBox.w + 1,
+  )
+  check('setup offers a music toggle and volume slider', await page.evaluate(() => !!document.getElementById('set-music') && !!document.getElementById('set-music-vol')))
+  check('no music track select exists anywhere', await page.evaluate(() => document.querySelectorAll('select#opt-track, #opt-track').length === 0))
+  await page.click('#side-select [data-side="w"]')
+  await page.click('#time-select [data-time="5+0"]')
+  await page.click('#difficulty-select [data-level="2"]')
+  await page.screenshot({ path: `${SHOTS}/02-setup.png` })
+  await page.click('#btn-start-game')
+
+  const piecesReady = await waitFor(
+    async () => (await page.$$eval('.board-pieces .piece', (n) => n.length)) === 32,
+    8000,
+  )
+  check('32 pieces rendered', piecesReady)
+  check('player clock shows 5:00', (await page.$eval('#clock-player-time', (el) => el.textContent)) === '5:00')
+
+  console.log('\nPlayer move + engine reply')
+  await clickSquare('e2')
+  const legalDots = await page.$$eval('.sq.is-legal', (n) => n.length)
+  check('legal move dots shown after selection', legalDots > 0, `dots=${legalDots}`)
+  await clickSquare('e4')
+  const firstMove = await waitFor(async () => (await page.$$eval('.hist-move', (n) => n.length)) >= 1, 4000)
+  check('player move appears in history', firstMove, await page.$eval('#history-body', (el) => el.textContent.trim()))
+  const engineReplied = await waitFor(async () => (await page.$$eval('.hist-move', (n) => n.length)) >= 2, 20000)
+  check('engine answered with a move', engineReplied)
+  const sans = await page.$$eval('.hist-move', (nodes) => nodes.map((n) => n.textContent))
+  check('history uses SAN', sans.length >= 2 && /^[a-hKQRBNO][a-h1-8x=+#-]*$/.test(sans[1]), sans.join(' '))
+  // The display rounds up, so let the player's clock run for a moment first.
+  const clockBefore = await page.$eval('#clock-player-time', (el) => el.textContent)
+  await sleep(1500)
+  const clockAfter = await page.$eval('#clock-player-time', (el) => el.textContent)
+  check('player clock counts down', clockAfter !== clockBefore, `${clockBefore} → ${clockAfter}`)
+  check('active clock card is highlighted', await page.$eval('#clock-player', (el) => el.classList.contains('is-active')))
+
+  await page.screenshot({ path: `${SHOTS}/03-game.png` })
+
+  console.log('\nHistory browsing')
+  await page.click('#btn-first')
+  const reviewing = await page.$eval('.board-wrap', (el) => el.classList.contains('is-reviewing'))
+  check('review mode engaged', reviewing)
+  check('RETURN TO LIVE is offered', await page.$eval('#btn-return-live', (el) => !el.classList.contains('is-hidden')))
+  const startPieces = await page.$$eval('.board-pieces .piece', (n) => n.length)
+  check('start position restored (32 pieces)', startPieces === 32, `pieces=${startPieces}`)
+  await page.screenshot({ path: `${SHOTS}/04-history.png` })
+  await page.click('#btn-return-live')
+  check(
+    'return to live hides the review banner',
+    await page.$eval('#btn-return-live', (el) => el.classList.contains('is-hidden')),
+  )
+
+  console.log('\nPGN')
+  await page.click('#btn-export-pgn')
+  await sleep(250)
+  const pgn = await page.$eval('#pgn-text', (el) => el.value)
+  check('PGN contains headers', pgn.includes('[Event "COSMIC CHESS"]') && pgn.includes('[White '))
+  check('PGN contains the move list', /1\. e4/.test(pgn), pgn.split('\n').slice(-3).join(' | '))
+  await page.screenshot({ path: `${SHOTS}/05-pgn.png` })
+  await page.click('[data-close="modal-pgn"]')
+
+  console.log('\nPersistence')
+  const before = await page.$$eval('.hist-move', (n) => n.length)
+  await page.reload({ waitUntil: 'networkidle2' })
+  check('reload returns to the menu', await page.$eval('#screen-menu', (el) => el.classList.contains('is-active')))
+  check('CONTINUE GAME is offered', await page.$eval('#btn-continue', (el) => !el.classList.contains('is-hidden')))
+  await page.click('#btn-continue')
+  await sleep(900)
+  const restored = await page.$$eval('.hist-move', (n) => n.length)
+  check('saved game restored with full history', restored >= before, `restored=${restored} before=${before}`)
+  check('no extra engine move was applied on restore', restored === before, `restored=${restored} before=${before}`)
+
+  console.log('\nUndo')
+  await page.click('#btn-undo')
+  await sleep(500)
+  const afterUndo = await page.$$eval('.hist-move', (n) => n.length)
+  check('undo removes the last player cycle', afterUndo <= before - 2, `after=${afterUndo}`)
+
+  console.log('\nSettings modal')
+  await page.click('#btn-game-settings')
+  await sleep(250)
+  check('settings modal opens', await page.$eval('#modal-settings', (el) => !el.classList.contains('is-hidden')))
+  check('board input is blocked behind modals', await page.evaluate(() => document.body.classList.contains('is-modal-open')))
+  check('settings contain no music track select', (await page.$$eval('#modal-settings select', (n) => n.length)) === 0)
+  check(
+    'settings expose music switch and volume only',
+    await page.evaluate(() => {
+      const music = document.getElementById('opt-music')
+      const volume = document.getElementById('opt-music-vol')
+      const volumeIsRange = volume?.type === 'range' && volume.min === '0' && volume.max === '100'
+      return music?.type === 'checkbox' && volumeIsRange
+    }),
+  )
+  const coordsBefore = await page.$eval('#board', (el) => el.classList.contains('no-coords'))
+  await page.click('#opt-coords')
+  await sleep(150)
+  const coordsAfter = await page.$eval('#board', (el) => el.classList.contains('no-coords'))
+  check('coordinate toggle applies immediately', coordsBefore !== coordsAfter)
+  await page.click('[data-close="modal-settings"]')
+  await sleep(200)
+  check('settings modal closes', await page.$eval('#modal-settings', (el) => el.classList.contains('is-hidden')))
+
+  console.log('\nResign → result screen')
+  await page.click('#btn-resign')
+  await sleep(250)
+  await page.click('#btn-confirm-yes')
+  await sleep(500)
+  check('result dialog appears after resign', await page.$eval('#modal-gameover', (el) => !el.classList.contains('is-hidden')))
+  check('result shows a loss', (await page.$eval('#gameover-title', (el) => el.textContent)) === 'YOU LOSE')
+  check('result shows the reason', (await page.$eval('#gameover-reason', (el) => el.textContent)).toLowerCase().includes('resign'))
+  await page.screenshot({ path: `${SHOTS}/08-result.png` })
+  await page.click('#btn-result-new')
+  await sleep(400)
+  check('new game from result returns to setup', await page.$eval('#screen-setup', (el) => el.classList.contains('is-active')))
+  await page.click('#btn-setup-back')
+
+  console.log('\nCancel / resume engine search')
+  await page.click('#btn-new-game')
+  await page.click('#difficulty-select [data-level="5"]')
+  await page.click('#btn-start-game')
+  await waitFor(async () => (await page.$$eval('.board-pieces .piece', (n) => n.length)) === 32, 8000)
+  await clickSquare('d2')
+  await clickSquare('d4')
+  await sleep(350)
+  const cancelVisible = await page.$eval('#btn-cancel-think', (el) => !el.closest('.thinking').classList.contains('is-hidden'))
+  check('cancel button appears during search', cancelVisible)
+  await page.click('#btn-cancel-think')
+  await sleep(250)
+  check('search is paused after cancel', (await page.$eval('#thinking-label', (el) => el.textContent)) === 'ENGINE PAUSED')
+  check('resume button is offered', (await page.$eval('#btn-cancel-think', (el) => el.textContent)) === 'RESUME')
+  await page.click('#btn-cancel-think')
+  const resumed = await waitFor(async () => (await page.$$eval('.hist-move', (n) => n.length)) >= 2, 25000)
+  check('resume returns a real engine move', resumed)
+
+  console.log('\nService worker / offline')
+  const swReady = await page.evaluate(async () => {
+    if (!('serviceWorker' in navigator)) return false
+    await navigator.serviceWorker.ready
+    return true
+  })
+  check('service worker registered', swReady)
+  await page.setOfflineMode(true)
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await sleep(800)
+  const offlineOk = await page.evaluate(() => Boolean(document.querySelector('#screen-menu')))
+  check('app boots while offline', offlineOk)
+  await page.setOfflineMode(false)
+
+  console.log('\nMobile viewport')
+  const mobile = await browser.newPage()
+  await mobile.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+  const mobileErrors = []
+  mobile.on('pageerror', (e) => mobileErrors.push(e.message))
+  await mobile.goto(BASE, { waitUntil: 'networkidle2' })
+  await mobile.screenshot({ path: `${SHOTS}/06-mobile-menu.png` })
+  await mobile.click('#btn-new-game')
+  await waitFor(async () =>
+    mobile.evaluate(() => document.getAnimations().every((a) => a.playState === 'finished')),
+  2000,
+  )
+  await sleep(120)
+  const mobileSetup = await mobile.$eval('.panel--setup', (el) => {
+    const r = el.getBoundingClientRect()
+    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: innerWidth, h: innerHeight }
+  })
+  check(
+    'mobile setup dialog is centered and fully visible',
+    Math.abs(mobileSetup.left - (mobileSetup.w - mobileSetup.right)) < 3 &&
+      Math.abs(mobileSetup.top - (mobileSetup.h - mobileSetup.bottom)) < 3 &&
+      mobileSetup.top >= -1 &&
+      mobileSetup.bottom <= mobileSetup.h + 1,
+    JSON.stringify(mobileSetup),
+  )
+  await mobile.click('#btn-start-game')
+  await waitFor(async () => (await mobile.$$eval('.board-pieces .piece', (n) => n.length)) === 32, 8000)
+  const overflow = await mobile.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  )
+  check('no horizontal scroll on mobile', overflow <= 1, `overflow=${overflow}px`)
+  const boardWidth = await mobile.$eval('#board', (el) => el.getBoundingClientRect().width)
+  check('board is large on mobile', boardWidth > 330, `width=${boardWidth}`)
+  await mobile.screenshot({ path: `${SHOTS}/07-mobile-game.png` })
+  await mobile.click('.mobile-tabs-btn[data-tab="moves"]')
+  await sleep(300)
+  const movesVisible = await mobile.evaluate(() => {
+    const side = document.querySelector('.side-column')
+    const board = document.querySelector('.board-column')
+    return getComputedStyle(side).display !== 'none' && getComputedStyle(board).display === 'none'
+  })
+  check('mobile MOVES tab swaps the panel', movesVisible)
+  await mobile.screenshot({ path: `${SHOTS}/09-mobile-moves.png` })
+  check('no page errors on mobile', mobileErrors.length === 0, mobileErrors.join(' | '))
+
+  console.log('\nRuntime errors')
+  const realErrors = errors.filter((e) => !/favicon|manifest|ERR_INTERNET_DISCONNECTED|Failed to load resource/i.test(e))
+  check('no uncaught runtime errors', realErrors.length === 0, realErrors.slice(0, 4).join(' | '))
+} catch (error) {
+  failures.push(`fatal: ${error.message}`)
+  console.error(error)
+} finally {
+  await browser.close()
+  server.kill('SIGTERM')
+}
+
+console.log(`\n${passed} passed, ${failures.length} failed`)
+if (failures.length) {
+  failures.forEach((f) => console.error(` - ${f}`))
+  process.exit(1)
+}
+console.log(`Screenshots: ${SHOTS}`)

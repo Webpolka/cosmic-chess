@@ -1,0 +1,529 @@
+/* ==========================================================================
+   Board, pieces, highlights, clocks, promotion picker
+   ========================================================================== */
+
+.board-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.board-frame {
+  position: relative;
+  padding: clamp(8px, 1.4vw, 14px);
+  border-radius: 22px;
+  background: linear-gradient(160deg, rgba(28, 48, 96, 0.55), rgba(8, 12, 30, 0.85));
+  border: 1px solid rgba(110, 200, 255, 0.22);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.65), 0 0 60px rgba(40, 130, 220, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.board-frame::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: 22px;
+  padding: 1px;
+  background: linear-gradient(140deg, rgba(57, 215, 255, 0.5), transparent 30%, transparent 70%, rgba(141, 123, 255, 0.45));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.board {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 12px;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  background: #060a18;
+  box-shadow: inset 0 0 60px rgba(0, 0, 0, 0.65);
+}
+
+.board.is-locked {
+  cursor: default;
+}
+
+.board-squares {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+}
+
+.sq {
+  position: relative;
+  overflow: hidden;
+}
+
+.sq--light {
+  background: #1e3760;
+}
+
+.sq--dark {
+  background: #0a122c;
+}
+
+/* A single soft light across the whole board keeps the squares calm. */
+.board::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(70% 55% at 24% 12%, rgba(120, 200, 255, 0.1), transparent 70%),
+    radial-gradient(60% 50% at 84% 90%, rgba(141, 123, 255, 0.08), transparent 70%);
+}
+
+/* subtle inner grid glow */
+.board-squares::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(rgba(120, 200, 255, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(120, 200, 255, 0.06) 1px, transparent 1px);
+  background-size: 12.5% 12.5%;
+  pointer-events: none;
+}
+
+.sq.is-last::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 50%, rgba(57, 215, 255, 0.3), rgba(57, 215, 255, 0.08) 70%);
+  box-shadow: inset 0 0 0 1px rgba(90, 225, 255, 0.35);
+}
+
+.sq.is-selected::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(92, 242, 207, 0.16);
+  box-shadow: inset 0 0 0 2px rgba(92, 242, 207, 0.8), inset 0 0 22px rgba(92, 242, 207, 0.35);
+}
+
+.sq.is-legal::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22%;
+  height: 22%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: rgba(140, 240, 255, 0.85);
+  box-shadow: 0 0 14px rgba(57, 215, 255, 0.9);
+  animation: dot-pulse 2.4s ease-in-out infinite;
+}
+
+.sq.is-capture::after {
+  content: "";
+  position: absolute;
+  inset: 8%;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 130, 170, 0.85);
+  box-shadow: 0 0 16px rgba(255, 107, 139, 0.55), inset 0 0 12px rgba(255, 107, 139, 0.3);
+}
+
+.sq.is-hover::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.55);
+}
+
+.sq.is-check::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 50%, rgba(255, 60, 90, 0.55), rgba(255, 60, 90, 0.05) 72%);
+  box-shadow: inset 0 0 0 2px rgba(255, 90, 120, 0.7);
+  animation: check-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes dot-pulse {
+  0%,
+  100% {
+    opacity: 0.75;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.12);
+  }
+}
+
+@keyframes check-pulse {
+  0%,
+  100% {
+    opacity: 0.85;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* ------------------------------------------------------------------ pieces */
+
+.board-pieces {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.piece {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 12.5%;
+  height: 12.5%;
+  transform: translate(calc(var(--c, 0) * 100%), calc(var(--r, 0) * 100%));
+  transition: transform 0.19s cubic-bezier(0.22, 0.72, 0.28, 1);
+  will-change: transform;
+  cursor: grab;
+  pointer-events: auto;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.55));
+  touch-action: none;
+}
+
+.piece svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.piece--light svg {
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.45)) drop-shadow(0 0 3px rgba(160, 230, 255, 0.28));
+}
+
+.piece--dark svg {
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.5)) drop-shadow(0 0 3px rgba(150, 132, 255, 0.3));
+}
+
+.piece.is-dragging {
+  transition: none;
+  cursor: grabbing;
+  z-index: 20;
+  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 14px rgba(57, 215, 255, 0.5));
+}
+
+.board.is-locked .piece {
+  cursor: default;
+}
+
+.piece--ghost {
+  pointer-events: none;
+  animation: ghost-fade 0.3s ease forwards;
+}
+
+@keyframes ghost-fade {
+  from {
+    opacity: 0.85;
+    filter: drop-shadow(0 0 12px rgba(255, 120, 150, 0.7));
+  }
+  to {
+    opacity: 0;
+    filter: drop-shadow(0 0 22px rgba(255, 120, 150, 0));
+  }
+}
+
+.piece-eye {
+  fill: #0a0d1e;
+  stroke: none;
+}
+
+.piece--dark .piece-eye {
+  fill: #b9c8ff;
+}
+
+.piece-line {
+  fill: none;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+
+.piece-cross {
+  fill: none;
+  stroke-width: 3.2;
+  stroke-linecap: round;
+}
+
+/* -------------------------------------------------------------- coordinates */
+
+.board-coords {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-family: var(--mono);
+  font-size: clamp(7px, 0.82vw, 9.5px);
+  color: rgba(170, 210, 255, 0.4);
+  letter-spacing: 0.06em;
+  z-index: 2;
+}
+
+.coord {
+  position: absolute;
+}
+
+.coord--file {
+  bottom: 2px;
+  left: calc(var(--i) * 12.5% + 12.5% - 9px);
+}
+
+.coord--rank {
+  top: calc(var(--i) * 12.5% + 3px);
+  left: 3px;
+}
+
+.board.no-coords .board-coords {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ clocks */
+
+.clock-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    "meta time"
+    "status time";
+  align-items: center;
+  gap: 0.15rem 1rem;
+  padding: 0.75rem 1.05rem;
+  border-radius: 16px;
+  background: linear-gradient(160deg, rgba(18, 28, 58, 0.8), rgba(8, 12, 28, 0.85));
+  border: 1px solid rgba(110, 180, 255, 0.16);
+  transition: border-color 0.25s ease, box-shadow 0.25s ease, background 0.25s ease, opacity 0.25s ease;
+  overflow: hidden;
+  opacity: 0.82;
+}
+
+.clock-card-glow {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  background: radial-gradient(80% 140% at 100% 50%, rgba(57, 215, 255, 0.22), transparent 60%);
+}
+
+.clock-card.is-active {
+  opacity: 1;
+  border-color: rgba(110, 235, 255, 0.55);
+  box-shadow: 0 0 26px rgba(57, 215, 255, 0.18), inset 0 0 26px rgba(57, 215, 255, 0.06);
+  background: linear-gradient(160deg, rgba(24, 44, 84, 0.9), rgba(10, 16, 36, 0.9));
+}
+
+.clock-card.is-active .clock-card-glow {
+  opacity: 1;
+}
+
+.clock-meta {
+  grid-area: meta;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.clock-avatar {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: rgba(57, 215, 255, 0.1);
+  border: 1px solid rgba(57, 215, 255, 0.25);
+  color: var(--accent);
+  font-size: 0.95rem;
+  flex: 0 0 auto;
+}
+
+.clock-name {
+  font-size: 0.74rem;
+  letter-spacing: 0.18em;
+  font-weight: 700;
+  color: #dbeaff;
+}
+
+.clock-side {
+  font-size: 0.62rem;
+  letter-spacing: 0.18em;
+  color: var(--dim);
+}
+
+.clock-time {
+  grid-area: time;
+  font-family: var(--mono);
+  font-size: clamp(1.7rem, 3.4vw, 2.35rem);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #eaf6ff;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 18px rgba(57, 215, 255, 0.25);
+  line-height: 1;
+}
+
+.clock-status {
+  grid-area: status;
+  font-size: 0.6rem;
+  letter-spacing: 0.2em;
+  color: var(--dim);
+  text-transform: uppercase;
+}
+
+.clock-card.is-active .clock-status {
+  color: var(--accent-3);
+}
+
+.clock-card.is-low .clock-time {
+  color: #ffb3c4;
+  text-shadow: 0 0 18px rgba(255, 90, 120, 0.5);
+  animation: low-time 1s ease-in-out infinite;
+}
+
+@keyframes low-time {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
+/* --------------------------------------------------------------- thinking */
+
+.thinking {
+  position: absolute;
+  left: 50%;
+  bottom: -2.6rem;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.64rem;
+  letter-spacing: 0.18em;
+  color: var(--accent-3);
+  background: rgba(6, 12, 26, 0.9);
+  border: 1px solid rgba(92, 242, 207, 0.3);
+  border-radius: 999px;
+  padding: 0.4rem 0.85rem;
+  white-space: nowrap;
+  z-index: 5;
+}
+
+.thinking-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.thinking-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent-3);
+  animation: dot-bounce 1s infinite ease-in-out;
+}
+
+.thinking-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.thinking.is-paused {
+  border-color: rgba(255, 200, 107, 0.45);
+  color: var(--warn);
+}
+
+.thinking.is-paused .thinking-dots i {
+  background: var(--warn);
+  animation: none;
+  opacity: 0.6;
+}
+
+.thinking.is-paused #btn-cancel-think {
+  border-color: rgba(255, 200, 107, 0.5);
+  color: #ffe9c2;
+}
+
+.thinking-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes dot-bounce {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.5;
+  }
+  50% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+/* -------------------------------------------------------------- promotion */
+
+.promotion {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  display: grid;
+  place-items: center;
+  background: rgba(3, 6, 16, 0.6);
+  backdrop-filter: blur(6px);
+  border-radius: 22px;
+}
+
+.promotion-inner {
+  background: linear-gradient(170deg, rgba(20, 32, 66, 0.98), rgba(8, 12, 28, 0.98));
+  border: 1px solid rgba(110, 235, 255, 0.4);
+  border-radius: 16px;
+  padding: 1rem 1.1rem;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7), 0 0 40px rgba(57, 215, 255, 0.15);
+  text-align: center;
+}
+
+.promotion-title {
+  font-size: 0.66rem;
+  letter-spacing: 0.24em;
+  color: var(--dim);
+  margin-bottom: 0.7rem;
+}
+
+.promotion-options {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.promotion-option {
+  width: clamp(46px, 9vw, 62px);
+  height: clamp(46px, 9vw, 62px);
+  border-radius: 12px;
+  border: 1px solid rgba(120, 190, 255, 0.25);
+  background: rgba(12, 20, 44, 0.9);
+  cursor: pointer;
+  padding: 4px;
+  transition: all 0.16s ease;
+}
+
+.promotion-option:hover {
+  border-color: rgba(110, 235, 255, 0.7);
+  box-shadow: 0 0 20px rgba(57, 215, 255, 0.3);
+  transform: translateY(-2px);
+}
+
+.promotion-option svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* reviewing an old position: dim the board edge as a reminder */
+.board-wrap.is-reviewing .board-frame {
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(141, 123, 255, 0.5),
+    0 0 46px rgba(141, 123, 255, 0.2);
+}

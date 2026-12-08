@@ -1,0 +1,257 @@
+/**
+ * MusicManager — background music streamed from the COSMIC CHESS asset CDN.
+ *
+ * Rules baked in here:
+ * - Only ONE <audio> element ever exists, so two tracks can never overlap.
+ * - Only the chosen track is requested (`preload = "none"`), never all ten.
+ * - Tracks are picked at random and the previous track is never repeated while
+ *   other tracks are available.
+ * - A broken/unreachable file is skipped; after a full round of failures the
+ *   manager gives up instead of looping forever.
+ * - All listeners are attached once, and removed by `dispose()`.
+ * - Nothing starts by itself: `start()` must be called from a user gesture.
+ */
+
+/** The ten published tracks. Do not rename files or change the CDN version. */
+export const MUSIC_TRACKS = [
+  'https://cdn.jsdelivr.net/gh/Webpolka/cosmic-game-assets@v1.0.0/music/track-01.mp3',
+  'https://cdn.jsdelivr.net/gh/Webpolka/cosmic-game-assets@v1.0.0/music/track-02.mp3',
+  'https://cdn.jsdelivr.net/gh/Webpolka/cosmic-game-assets@v1.0.0/music/track-03.mp3',
+  'https://cdn.jsdelivr.net/gh/Webpolka/cosmic-game-assets@v1.0.0/music/track-04.mp3',
+  'https://cdn.jsdelivr.net/gh/Webpolka/cosmic-game-assets@v1.0.0/music/track-05.mp3',
+  'https://cdn.jsdelivr.net/gh/Webpolka/cosmic-game-assets@v1.0.0/music/track-06.mp3',
+  'https://cdn.jsdelivr.net/gh/Webpolka/cosmic-game-assets@v1.0.0/music/track-07.mp3',
+  'https://cdn.jsdelivr.net/gh/Webpolka/cosmic-game-assets@v1.0.0/music/track-08.mp3',
+  'https://cdn.jsdelivr.net/gh/Webpolka/cosmic-game-assets@v1.0.0/music/track-09.mp3',
+  'https://cdn.jsdelivr.net/gh/Webpolka/cosmic-game-assets@v1.0.0/music/track-10.mp3',
+]
+
+const clamp01 = (value) => {
+  const n = Number(value)
+  if (!Number.isFinite(n)) return 0.7
+  return Math.min(1, Math.max(0, n))
+}
+
+export class MusicManager {
+  /**
+   * @param {object} opts
+   * @param {() => boolean} opts.getEnabled  read the current "music" preference
+   * @param {() => number} opts.getVolume    read the current volume (0..1)
+   */
+  constructor({ getEnabled = () => false, getVolume = () => 0.7 } = {}) {
+    this.getEnabled = getEnabled
+    this.volume = clamp01(getVolume())
+    this.el = null
+    this.active = false
+    this.currentIndex = -1
+    this.lastIndex = -1
+    this.failed = new Set()
+    this.consecutiveFailures = 0
+    this.givenUp = false
+    this.starting = false
+    this.disposed = false
+    this.retryCleanup = null
+  }
+
+  get isPlaying() {
+    return Boolean(this.el && !this.el.paused && this.active)
+  }
+
+  #ensureElement() {
+    if (this.el) return this.el
+    const el = new Audio()
+    el.preload = 'none'
+    el.crossOrigin = 'anonymous'
+    el.loop = false
+    el.volume = this.volume
+    el.addEventListener('ended', this.#onEnded)
+    el.addEventListener('error', this.#onMediaError)
+    el.addEventListener('playing', this.#onPlaying)
+    this.el = el
+    return el
+  }
+
+  #onEnded = () => {
+    if (!this.#shouldPlay()) return
+    this.starting = false
+    this.#playNext()
+  }
+
+  #onPlaying = () => {
+    this.starting = false
+    this.consecutiveFailures = 0
+  }
+
+  #onMediaError = () => {
+    // A network/decode failure. Skip this track and move on, but never loop.
+    this.#markFailure()
+    if (!this.#shouldPlay()) return
+    this.#scheduleNext(300)
+  }
+
+  #shouldPlay() {
+    return Boolean(!this.disposed && this.active && this.getEnabled())
+  }
+
+  #scheduleNext(delay) {
+    setTimeout(() => {
+      if (this.#shouldPlay()) this.#playNext()
+    }, delay)
+  }
+
+  #markFailure() {
+    if (this.currentIndex >= 0) this.failed.add(this.currentIndex)
+    this.consecutiveFailures += 1
+    this.starting = false
+    if (this.consecutiveFailures >= MUSIC_TRACKS.length) {
+      // Every track failed in a row: stop trying until the user acts again.
+      this.givenUp = true
+      this.#stopElement()
+    }
+  }
+
+  /** Random index, never equal to the previous one while alternatives exist. */
+  #pickIndex() {
+    const pool = []
+    for (let i = 0; i < MUSIC_TRACKS.length; i += 1) {
+      if (i !== this.lastIndex && !this.failed.has(i)) pool.push(i)
+    }
+    if (!pool.length) {
+      // Everything else failed or there is only one track: retry the full set.
+      this.failed.clear()
+      for (let i = 0; i < MUSIC_TRACKS.length; i += 1) {
+        if (i !== this.lastIndex) pool.push(i)
+      }
+    }
+    if (!pool.length) pool.push(this.lastIndex >= 0 ? this.lastIndex : 0)
+    return pool[Math.floor(Math.random() * pool.length)]
+  }
+
+  #playNext() {
+    if (!this.#shouldPlay()) return
+    if (this.starting) return
+    const el = this.#ensureElement()
+    if (!el.paused) return // never start a second stream over a playing one
+
+    const index = this.#pickIndex()
+    this.currentIndex = index
+    this.lastIndex = index
+    this.starting = true
+    el.volume = this.volume
+
+    try {
+      el.src = MUSIC_TRACKS[index]
+      const attempt = el.play()
+      if (attempt && typeof attempt.then === 'function') {
+        attempt
+          .then(() => {
+            this.starting = false
+            this.givenUp = false
+          })
+          .catch((error) => {
+            this.starting = false
+            this.#handlePlayRejection(error)
+          })
+      } else {
+        this.starting = false
+      }
+    } catch (error) {
+      this.starting = false
+      this.#handlePlayRejection(error)
+    }
+  }
+
+  #handlePlayRejection(error) {
+    if (!this.#shouldPlay()) return
+    if (error?.name === 'NotAllowedError') {
+      // Autoplay policy: wait for the next real user gesture, then retry once.
+      this.#armGestureRetry()
+      return
+    }
+    this.#markFailure()
+    if (this.#shouldPlay()) this.#scheduleNext(250)
+  }
+
+  #armGestureRetry() {
+    if (this.retryCleanup) return
+    const events = ['pointerdown', 'keydown', 'touchstart']
+    const retry = () => {
+      this.retryCleanup?.()
+      if (this.#shouldPlay()) {
+        this.givenUp = false
+        this.#playNext()
+      }
+    }
+    for (const name of events) window.addEventListener(name, retry, { passive: true })
+    this.retryCleanup = () => {
+      for (const name of events) window.removeEventListener(name, retry)
+      this.retryCleanup = null
+    }
+  }
+
+  /**
+   * Begin playback (or resume after a stop). Must be called inside a user
+   * gesture handler the first time so browsers allow audio.
+   */
+  start() {
+    if (this.disposed) return
+    if (!this.getEnabled()) return
+    this.active = true
+    this.givenUp = false
+    const el = this.#ensureElement()
+    if (!el.paused) return
+    this.#playNext()
+  }
+
+  /** Immediately silence music and release the network stream. */
+  stop() {
+    this.active = false
+    this.starting = false
+    this.retryCleanup?.()
+    this.#stopElement()
+    this.currentIndex = -1
+  }
+
+  #stopElement() {
+    const el = this.el
+    if (!el) return
+    try {
+      el.pause()
+    } catch {
+      /* ignore */
+    }
+    try {
+      el.removeAttribute('src')
+      el.load()
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /** Preference toggle. Turning music off stops at once; it never auto-starts. */
+  setEnabled(enabled) {
+    if (!enabled) {
+      this.stop()
+      return
+    }
+    // Nothing is started here on purpose: the caller decides whether a game is
+    // running (music must not begin before the user launches a game).
+  }
+
+  /** Instant volume change; never starts playback. */
+  setVolume(value) {
+    this.volume = clamp01(value)
+    if (this.el) this.el.volume = this.volume
+  }
+
+  dispose() {
+    this.stop()
+    this.disposed = true
+    const el = this.el
+    if (!el) return
+    el.removeEventListener('ended', this.#onEnded)
+    el.removeEventListener('error', this.#onMediaError)
+    el.removeEventListener('playing', this.#onPlaying)
+    this.el = null
+  }
+}

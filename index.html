@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>COSMIC CHESS</title>
+    <meta name="description" content="COSMIC CHESS — a fully offline space-themed chess game against the Betafish engine." />
+    <meta name="theme-color" content="#05060f" />
+    <link rel="icon" href="./icons/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32x32.png" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  </head>
+  <body>
+    <canvas id="starfield" aria-hidden="true"></canvas>
+    <div class="nebula" aria-hidden="true"></div>
+
+    <div id="app" class="app">
+      <!-- ============ MENU ============ -->
+      <section id="screen-menu" class="screen screen--menu is-active" data-i18n-aria-label="menu.mainAria" aria-label="Main menu">
+        <div class="lang-switch lang-switch--corner" role="group" data-i18n-aria-label="menu.language" aria-label="Language">
+          <button class="lang-btn" type="button" data-lang="en" aria-pressed="true">EN</button>
+          <button class="lang-btn" type="button" data-lang="ru" aria-pressed="false">RU</button>
+        </div>
+
+        <div class="menu-inner">
+          <div class="brand">
+            <p class="brand-kicker" data-i18n="menu.kicker">ORBITAL CHESS STATION</p>
+            <h1 class="brand-title">COSMIC<span>CHESS</span></h1>
+            <p class="brand-sub" data-i18n="menu.tagline">Play full chess against a local engine — offline, in your browser.</p>
+          </div>
+
+          <div class="menu-actions">
+            <button id="btn-new-game" class="btn btn--primary btn--xl" type="button">
+              <span class="btn-glyph" aria-hidden="true">✧</span> <span data-i18n="menu.newGame">NEW GAME</span>
+            </button>
+            <button id="btn-continue" class="btn btn--ghost btn--lg is-hidden" type="button" data-i18n="menu.continue">
+              CONTINUE GAME
+            </button>
+            <button id="btn-open-settings" class="btn btn--ghost btn--lg" type="button" data-i18n="menu.settings">SETTINGS</button>
+          </div>
+
+          <div id="menu-summary" class="menu-summary" aria-live="polite"></div>
+
+          <p class="menu-foot" data-i18n="menu.footer">Engine: Betafish (MIT) · Rules: chess.js (BSD-2-Clause)</p>
+        </div>
+      </section>
+
+      <!-- ============ SETUP (centered modal) ============ -->
+      <section id="screen-setup" class="screen screen--setup" data-i18n-aria-label="setup.aria" aria-label="New game setup">
+        <div class="panel panel--setup" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+          <header class="panel-head">
+            <button id="btn-setup-back" class="btn btn--icon" type="button" data-i18n-aria-label="setup.backAria" aria-label="Back to menu">←</button>
+            <h2 id="setup-title" data-i18n="setup.title">NEW GAME</h2>
+            <span class="panel-head-note" data-i18n="setup.note">Mission parameters</span>
+          </header>
+
+          <div class="setup-body">
+            <fieldset class="field">
+              <legend data-i18n="setup.side">YOUR SIDE</legend>
+              <div class="seg" id="side-select" role="radiogroup" data-i18n-aria-label="setup.sideAria" aria-label="Your side">
+                <button class="seg-btn is-selected" data-side="w" type="button" role="radio" aria-checked="true" data-i18n="side.white">WHITE</button>
+                <button class="seg-btn" data-side="b" type="button" role="radio" aria-checked="false" data-i18n="side.black">BLACK</button>
+                <button class="seg-btn" data-side="random" type="button" role="radio" aria-checked="false" data-i18n="side.random">RANDOM</button>
+              </div>
+            </fieldset>
+
+            <fieldset class="field">
+              <legend data-i18n="setup.time">TIME CONTROL</legend>
+              <div class="chips" id="time-select" role="radiogroup" data-i18n-aria-label="setup.timeAria" aria-label="Time control"></div>
+              <div class="custom-time is-hidden" id="custom-time">
+                <label><span data-i18n="setup.minutes">Minutes</span> <input id="custom-min" type="number" min="1" max="180" step="1" value="10" /></label>
+                <label><span data-i18n="setup.increment">Increment, s</span> <input id="custom-inc" type="number" min="0" max="60" step="1" value="0" /></label>
+              </div>
+            </fieldset>
+
+            <fieldset class="field">
+              <legend data-i18n="setup.engine">ENGINE STRENGTH</legend>
+              <div class="chips chips--strength" id="difficulty-select" role="radiogroup" data-i18n-aria-label="setup.engineAria" aria-label="Engine strength"></div>
+              <p class="hint" id="difficulty-hint"></p>
+            </fieldset>
+
+            <fieldset class="field">
+              <legend data-i18n="setup.audio">AUDIO</legend>
+              <label class="toggle"><input id="set-music" type="checkbox" /><span data-i18n="setup.music">Music</span></label>
+              <label class="slider">
+                <span data-i18n="setup.musicVolume">Music volume</span>
+                <input id="set-music-vol" type="range" min="0" max="100" step="1" />
+              </label>
+              <label class="toggle"><input id="set-sfx" type="checkbox" /><span data-i18n="setup.moveSounds">Move sounds</span></label>
+              <label class="toggle"><input id="set-ui-sfx" type="checkbox" /><span data-i18n="setup.uiSounds">Interface sounds</span></label>
+            </fieldset>
+          </div>
+
+          <footer class="panel-foot panel-foot--start">
+            <button id="btn-start-game" class="btn btn--primary btn--lg btn--wide" type="button" data-i18n="setup.launch">LAUNCH GAME</button>
+          </footer>
+        </div>
+      </section>
+
+      <!-- ============ GAME ============ -->
+      <section id="screen-game" class="screen screen--game" data-i18n-aria-label="game.aria" aria-label="Game">
+        <header class="game-topbar">
+          <button id="btn-game-menu" class="btn btn--icon" type="button" data-i18n-aria-label="game.menu" aria-label="Menu">☰</button>
+          <div class="game-title">COSMIC CHESS</div>
+          <div class="game-topbar-right">
+            <button
+              id="btn-fullscreen"
+              class="btn btn--icon btn--fullscreen"
+              type="button"
+              data-i18n-aria-label="fullscreen.enter"
+              data-i18n-title="fullscreen.enter"
+              aria-label="Enter fullscreen"
+              aria-pressed="false"
+            >
+              <svg class="fs-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <g class="fs-enter">
+                  <path d="M4 9V4h5" /><path d="M20 9V4h-5" /><path d="M4 15v5h5" /><path d="M20 15v5h-5" />
+                </g>
+                <g class="fs-exit">
+                  <path d="M9 4v5H4" /><path d="M15 4v5h5" /><path d="M9 20v-5H4" /><path d="M15 20v-5h5" />
+                </g>
+              </svg>
+            </button>
+            <button id="btn-sound" class="btn btn--icon" type="button" data-i18n-aria-label="game.sound" aria-label="Toggle sound" aria-pressed="true">♪</button>
+            <button id="btn-game-settings" class="btn btn--icon" type="button" data-i18n-aria-label="game.settings" aria-label="Settings">⚙</button>
+          </div>
+        </header>
+
+        <div class="game-layout">
+          <div class="board-column">
+            <div class="clock-card" id="clock-computer" data-side="top">
+              <div class="clock-card-glow" aria-hidden="true"></div>
+              <div class="clock-meta">
+                <span class="clock-avatar" aria-hidden="true">◈</span>
+                <div>
+                  <div class="clock-name" data-i18n="clock.computer">COMPUTER</div>
+                  <div class="clock-side">BLACK</div>
+                </div>
+              </div>
+              <div class="clock-time" id="clock-computer-time">--:--</div>
+              <div class="clock-status" id="clock-computer-status" data-i18n="clock.standby">STANDBY</div>
+            </div>
+
+            <div class="board-wrap">
+              <div class="board-frame">
+                <div id="board" class="board" role="grid" data-i18n-aria-label="game.boardAria" aria-label="Chess board"></div>
+                <div id="promotion" class="promotion is-hidden" role="dialog" data-i18n-aria-label="game.promotionAria" aria-label="Choose promotion piece"></div>
+              </div>
+              <div id="thinking" class="thinking is-hidden" role="status" aria-live="polite">
+                <span class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span id="thinking-label">COMPUTER IS CALCULATING</span>
+                <button id="btn-cancel-think" class="btn btn--tiny" type="button">CANCEL</button>
+              </div>
+              <div id="toast" class="toast is-hidden" role="status" aria-live="polite"></div>
+            </div>
+
+            <div class="clock-card" id="clock-player" data-side="bottom">
+              <div class="clock-card-glow" aria-hidden="true"></div>
+              <div class="clock-meta">
+                <span class="clock-avatar" aria-hidden="true">✦</span>
+                <div>
+                  <div class="clock-name" data-i18n="clock.player">PLAYER</div>
+                  <div class="clock-side" id="clock-player-side">WHITE</div>
+                </div>
+              </div>
+              <div class="clock-time" id="clock-player-time">--:--</div>
+              <div class="clock-status" id="clock-player-status" data-i18n="clock.standby">STANDBY</div>
+            </div>
+
+            <div class="board-actions">
+              <button id="btn-undo" class="btn btn--ghost btn--sm" type="button" data-i18n="game.undo">UNDO</button>
+              <button id="btn-history-toggle" class="btn btn--ghost btn--sm mobile-only" type="button" data-i18n="game.moves">MOVES</button>
+              <button id="btn-resign" class="btn btn--ghost btn--sm btn--danger" type="button" data-i18n="game.resign">RESIGN</button>
+            </div>
+          </div>
+
+          <aside class="side-column">
+            <div class="panel panel--history">
+              <header class="panel-head panel-head--compact">
+                <h3 data-i18n="history.title">MOVE HISTORY</h3>
+                <button id="btn-export-pgn" class="btn btn--tiny" type="button" data-i18n="history.export">EXPORT PGN</button>
+              </header>
+              <div id="history-scroll" class="history-scroll">
+                <table class="history-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th data-i18n="history.white">WHITE</th>
+                      <th data-i18n="history.black">BLACK</th>
+                    </tr>
+                  </thead>
+                  <tbody id="history-body"></tbody>
+                </table>
+                <p id="history-empty" class="history-empty" data-i18n="history.empty">No moves yet. Your mission begins with the first move.</p>
+              </div>
+              <div class="history-nav">
+                <button id="btn-first" class="btn btn--nav" type="button" data-i18n-aria-label="history.first" aria-label="First move">⏮</button>
+                <button id="btn-prev" class="btn btn--nav" type="button" data-i18n-aria-label="history.prev" aria-label="Previous move">◀</button>
+                <button id="btn-next" class="btn btn--nav" type="button" data-i18n-aria-label="history.next" aria-label="Next move">▶</button>
+                <button id="btn-last" class="btn btn--nav" type="button" data-i18n-aria-label="history.last" aria-label="Last move">⏭</button>
+              </div>
+              <button id="btn-return-live" class="btn btn--primary btn--wide is-hidden" type="button" data-i18n="history.returnLive">RETURN TO LIVE GAME</button>
+            </div>
+          </aside>
+        </div>
+
+        <div class="mobile-tabs" role="tablist" data-i18n-aria-label="tabs.panels" aria-label="Panels">
+          <button class="mobile-tabs-btn is-active" data-tab="board" type="button" role="tab" data-i18n="tabs.board">BOARD</button>
+          <button class="mobile-tabs-btn" data-tab="moves" type="button" role="tab" data-i18n="tabs.moves">MOVES</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- ============ DIALOGS ============ -->
+    <div id="modal-settings" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="modal-card">
+        <header class="panel-head">
+          <h2 id="settings-title" data-i18n="settings.title">SETTINGS</h2>
+          <button class="btn btn--icon modal-close" type="button" data-close="modal-settings" data-i18n-aria-label="settings.close" aria-label="Close">✕</button>
+        </header>
+        <div class="setup-body">
+          <fieldset class="field">
+            <legend data-i18n="settings.audio">AUDIO</legend>
+            <label class="toggle"><input id="opt-music" type="checkbox" /><span data-i18n="settings.music">Music</span></label>
+            <label class="slider">
+              <span data-i18n="settings.musicVolume">Music volume</span>
+              <input id="opt-music-vol" type="range" min="0" max="100" step="1" />
+            </label>
+            <label class="toggle"><input id="opt-sfx" type="checkbox" /><span data-i18n="settings.moveSounds">Move sounds</span></label>
+            <label class="toggle"><input id="opt-ui-sfx" type="checkbox" /><span data-i18n="settings.uiSounds">Interface sounds</span></label>
+            <label class="slider">
+              <span data-i18n="settings.effectsVolume">Effects volume</span>
+              <input id="opt-sfx-vol" type="range" min="0" max="100" step="1" />
+            </label>
+          </fieldset>
+          <fieldset class="field">
+            <legend data-i18n="settings.board">BOARD</legend>
+            <label class="toggle"><input id="opt-coords" type="checkbox" /><span data-i18n="settings.coords">Show coordinates</span></label>
+            <label class="toggle"><input id="opt-legal" type="checkbox" /><span data-i18n="settings.legal">Highlight legal moves</span></label>
+          </fieldset>
+          <fieldset class="field">
+            <legend data-i18n="settings.language">LANGUAGE</legend>
+            <div class="lang-switch" role="group" data-i18n-aria-label="menu.language" aria-label="Language">
+              <button class="lang-btn" type="button" data-lang="en" aria-pressed="true">EN</button>
+              <button class="lang-btn" type="button" data-lang="ru" aria-pressed="false">RU</button>
+            </div>
+          </fieldset>
+        </div>
+        <footer class="panel-foot">
+          <button class="btn btn--primary btn--lg" type="button" data-close="modal-settings" data-i18n="settings.done">DONE</button>
+        </footer>
+      </div>
+    </div>
+
+    <div id="modal-gameover" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="gameover-title">
+      <div class="modal-card modal-card--result">
+        <p class="result-kicker" id="gameover-kicker">MISSION COMPLETE</p>
+        <h2 id="gameover-title" class="result-title">YOU WIN</h2>
+        <p id="gameover-reason" class="result-reason"></p>
+        <div class="result-stats">
+          <div><span data-i18n="result.moves">Moves</span><strong id="gameover-moves">0</strong></div>
+          <div><span data-i18n="result.time">Time played</span><strong id="gameover-time">0:00</strong></div>
+        </div>
+        <div class="result-actions">
+          <button id="btn-result-new" class="btn btn--primary btn--lg" type="button" data-i18n="result.newGame">NEW GAME</button>
+          <button id="btn-result-history" class="btn btn--ghost" type="button" data-i18n="result.review">REVIEW GAME</button>
+          <button id="btn-result-pgn" class="btn btn--ghost" type="button" data-i18n="result.export">EXPORT PGN</button>
+          <button id="btn-result-menu" class="btn btn--ghost" type="button" data-i18n="result.menu">MAIN MENU</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-pgn" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="pgn-title">
+      <div class="modal-card">
+        <header class="panel-head">
+          <h2 id="pgn-title" data-i18n="pgn.title">PGN</h2>
+          <button class="btn btn--icon modal-close" type="button" data-close="modal-pgn" data-i18n-aria-label="settings.close" aria-label="Close">✕</button>
+        </header>
+        <textarea id="pgn-text" class="pgn-text" readonly spellcheck="false"></textarea>
+        <footer class="panel-foot panel-foot--row">
+          <button id="btn-copy-pgn" class="btn btn--primary" type="button" data-i18n="pgn.copy">COPY</button>
+          <button id="btn-download-pgn" class="btn btn--ghost" type="button" data-i18n="pgn.download">DOWNLOAD .PGN</button>
+        </footer>
+      </div>
+    </div>
+
+    <div id="modal-confirm" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+      <div class="modal-card modal-card--small">
+        <h2 id="confirm-title">ARE YOU SURE?</h2>
+        <p id="confirm-text" class="result-reason"></p>
+        <footer class="panel-foot panel-foot--row">
+          <button id="btn-confirm-yes" class="btn btn--primary" type="button" data-i18n="confirm.confirm">CONFIRM</button>
+          <button class="btn btn--ghost" type="button" data-close="modal-confirm" data-i18n="confirm.cancel">CANCEL</button>
+        </footer>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
