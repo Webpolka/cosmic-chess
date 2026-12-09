@@ -3,33 +3,32 @@
  *
  * Rules baked in here:
  * - Only ONE <audio> element ever exists, so two tracks can never overlap.
- * - Only the chosen track is requested (`preload = "none"`), never all ten.
- * - Tracks are picked at random and the previous track is never repeated while
- *   other tracks are available.
+ * - Only the chosen track is requested (`preload = "none"`), never all sixteen.
+ * - Tracks are shuffled and played through without repeating until every track
+ *   in the list has been played; then a new random order is created.
  * - A broken/unreachable file is skipped; after a full round of failures the
  *   manager gives up instead of looping forever.
  * - All listeners are attached once, and removed by `dispose()`.
  * - Nothing starts by itself: `start()` must be called from a user gesture.
  */
 
-/** The ten published tracks. Do not rename files or change the CDN version. */
-export const MUSIC_TRACKS = [
-  'https://cdn.jsdelivr.net/gh/Webpolka/cosmic-game-assets@v1.0.0/music/track-01.mp3',
-  'https://cdn.jsdelivr.net/gh/Webpolka/cosmic-game-assets@v1.0.0/music/track-02.mp3',
-  'https://cdn.jsdelivr.net/gh/Webpolka/cosmic-game-assets@v1.0.0/music/track-03.mp3',
-  'https://cdn.jsdelivr.net/gh/Webpolka/cosmic-game-assets@v1.0.0/music/track-04.mp3',
-  'https://cdn.jsdelivr.net/gh/Webpolka/cosmic-game-assets@v1.0.0/music/track-05.mp3',
-  'https://cdn.jsdelivr.net/gh/Webpolka/cosmic-game-assets@v1.0.0/music/track-06.mp3',
-  'https://cdn.jsdelivr.net/gh/Webpolka/cosmic-game-assets@v1.0.0/music/track-07.mp3',
-  'https://cdn.jsdelivr.net/gh/Webpolka/cosmic-game-assets@v1.0.0/music/track-08.mp3',
-  'https://cdn.jsdelivr.net/gh/Webpolka/cosmic-game-assets@v1.0.0/music/track-09.mp3',
-  'https://cdn.jsdelivr.net/gh/Webpolka/cosmic-game-assets@v1.0.0/music/track-10.mp3',
-]
+import { MUSIC_TRACKS } from './music-tracks.js'
+export { MUSIC_TRACKS } from './music-tracks.js'
 
 const clamp01 = (value) => {
   const n = Number(value)
   if (!Number.isFinite(n)) return 0.7
   return Math.min(1, Math.max(0, n))
+}
+
+/** Fisher-Yates shuffle of a copy of the given array. */
+const shuffle = (items) => {
+  const out = items.slice()
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[out[i], out[j]] = [out[j], out[i]]
+  }
+  return out
 }
 
 export class MusicManager {
@@ -45,6 +44,7 @@ export class MusicManager {
     this.active = false
     this.currentIndex = -1
     this.lastIndex = -1
+    this.queue = []
     this.failed = new Set()
     this.consecutiveFailures = 0
     this.givenUp = false
@@ -67,6 +67,7 @@ export class MusicManager {
     el.addEventListener('ended', this.#onEnded)
     el.addEventListener('error', this.#onMediaError)
     el.addEventListener('playing', this.#onPlaying)
+    el.addEventListener('pause', this.#onPause)
     this.el = el
     return el
   }
@@ -80,13 +81,18 @@ export class MusicManager {
   #onPlaying = () => {
     this.starting = false
     this.consecutiveFailures = 0
+    if (this.currentIndex >= 0) this.failed.delete(this.currentIndex)
+  }
+
+  #onPause = () => {
+    this.starting = false
   }
 
   #onMediaError = () => {
     // A network/decode failure. Skip this track and move on, but never loop.
-    this.#markFailure()
+    const marked = this.#markFailure()
     if (!this.#shouldPlay()) return
-    this.#scheduleNext(300)
+    if (marked) this.#scheduleNext(300)
   }
 
   #shouldPlay() {
@@ -100,7 +106,17 @@ export class MusicManager {
   }
 
   #markFailure() {
-    if (this.currentIndex >= 0) this.failed.add(this.currentIndex)
+    if (this.currentIndex < 0) {
+      this.starting = false
+      return false
+    }
+    // Guard against double-handling the same broken track (e.g. both the
+    // `error` event and the rejected `play()` promise firing for one file).
+    if (this.failed.has(this.currentIndex)) {
+      this.starting = false
+      return false
+    }
+    this.failed.add(this.currentIndex)
     this.consecutiveFailures += 1
     this.starting = false
     if (this.consecutiveFailures >= MUSIC_TRACKS.length) {
@@ -108,23 +124,37 @@ export class MusicManager {
       this.givenUp = true
       this.#stopElement()
     }
+    return true
   }
 
-  /** Random index, never equal to the previous one while alternatives exist. */
-  #pickIndex() {
-    const pool = []
+  /** Refill the play queue with a fresh random order. */
+  #refillQueue() {
+    let pool = []
     for (let i = 0; i < MUSIC_TRACKS.length; i += 1) {
-      if (i !== this.lastIndex && !this.failed.has(i)) pool.push(i)
+      if (!this.failed.has(i)) pool.push(i)
     }
     if (!pool.length) {
-      // Everything else failed or there is only one track: retry the full set.
+      // All tracks failed at some point: allow a fresh attempt next round.
       this.failed.clear()
-      for (let i = 0; i < MUSIC_TRACKS.length; i += 1) {
-        if (i !== this.lastIndex) pool.push(i)
-      }
+      for (let i = 0; i < MUSIC_TRACKS.length; i += 1) pool.push(i)
     }
-    if (!pool.length) pool.push(this.lastIndex >= 0 ? this.lastIndex : 0)
-    return pool[Math.floor(Math.random() * pool.length)]
+    pool = shuffle(pool)
+    // Avoid repeating the last track of the previous round as the first of
+    // the new one, whenever more than one track is available.
+    if (pool.length > 1 && this.lastIndex >= 0 && pool[0] === this.lastIndex) {
+      pool.push(pool.shift())
+    }
+    if (!pool.length && MUSIC_TRACKS.length) {
+      pool.push(this.lastIndex >= 0 ? this.lastIndex : 0)
+    }
+    this.queue = pool
+  }
+
+  /** Pick the next track index from the shuffled queue. */
+  #pickIndex() {
+    if (!this.queue.length) this.#refillQueue()
+    if (!this.queue.length) return this.lastIndex >= 0 ? this.lastIndex : 0
+    return this.queue.shift()
   }
 
   #playNext() {
@@ -168,8 +198,8 @@ export class MusicManager {
       this.#armGestureRetry()
       return
     }
-    this.#markFailure()
-    if (this.#shouldPlay()) this.#scheduleNext(250)
+    const marked = this.#markFailure()
+    if (marked && this.#shouldPlay()) this.#scheduleNext(250)
   }
 
   #armGestureRetry() {
@@ -198,6 +228,8 @@ export class MusicManager {
     if (!this.getEnabled()) return
     this.active = true
     this.givenUp = false
+    this.failed.clear()
+    this.queue = []
     const el = this.#ensureElement()
     if (!el.paused) return
     this.#playNext()
@@ -210,6 +242,7 @@ export class MusicManager {
     this.retryCleanup?.()
     this.#stopElement()
     this.currentIndex = -1
+    this.queue = []
   }
 
   #stopElement() {
@@ -252,6 +285,7 @@ export class MusicManager {
     el.removeEventListener('ended', this.#onEnded)
     el.removeEventListener('error', this.#onMediaError)
     el.removeEventListener('playing', this.#onPlaying)
+    el.removeEventListener('pause', this.#onPause)
     this.el = null
   }
 }
