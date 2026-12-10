@@ -12,8 +12,8 @@ export const DEFAULT_SETTINGS = {
   sounds: true,
   uiSounds: true,
   music: true,
-  sfxVolume: 0.8,
-  musicVolume: 0.7,
+  sfxVolume: 0.5,
+  musicVolume: 0.25,
   showCoords: true,
   highlightLegal: true,
 }

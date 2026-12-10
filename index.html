@@ -4,6 +4,23 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>COSMIC CHESS</title>
+    <script>
+      // Pick the language before the UI renders, so no text flashes in the
+      // wrong language: ?lang=en/ru wins, then the stored choice, else English.
+      // (Mirrors src/i18n/index.js detectLocale; kept tiny and synchronous.)
+      ;(function () {
+        var lang = null
+        try {
+          var q = new URLSearchParams(location.search).get('lang')
+          if (q === 'en' || q === 'ru') lang = q
+          else {
+            var stored = localStorage.getItem('cosmic-chess.lang')
+            if (stored === 'en' || stored === 'ru') lang = stored
+          }
+          if (lang) document.documentElement.lang = lang
+        } catch (e) { /* fall through to the English default */ }
+      })()
+    </script>
     <meta name="description" content="COSMIC CHESS — a fully offline space-themed chess game against the Betafish engine." />
     <meta name="theme-color" content="#05060f" />
     <link rel="icon" href="./icons/favicon.ico" sizes="any" />
@@ -17,6 +34,24 @@
     <div id="app" class="app">
       <!-- ============ MENU ============ -->
       <section id="screen-menu" class="screen screen--menu is-active" data-i18n-aria-label="menu.mainAria" aria-label="Main menu">
+        <a
+          class="btn btn--ghost universe-btn"
+          href="https://webpolka.github.io/cosmic-games/"
+          data-i18n-aria-label="menu.toUniverseAria"
+          aria-label="Go to the Cosmic Games portal"
+        >
+          <svg class="universe-arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <defs>
+              <linearGradient id="universe-arrow-grad" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0" stop-color="#5cf2cf" />
+                <stop offset="1" stop-color="#39d7ff" />
+              </linearGradient>
+            </defs>
+            <path d="M11 4 L3.5 12 L11 20 V15.2 H20.5 V8.8 H11 Z" fill="url(#universe-arrow-grad)" stroke="rgba(234,248,255,0.85)" stroke-width="1" stroke-linejoin="round" />
+          </svg>
+          <span data-i18n="menu.toUniverse">Go to Universe</span>
+        </a>
+
         <div class="lang-switch lang-switch--corner" role="group" data-i18n-aria-label="menu.language" aria-label="Language">
           <button class="lang-btn" type="button" data-lang="en" aria-pressed="true">EN</button>
           <button class="lang-btn" type="button" data-lang="ru" aria-pressed="false">RU</button>
@@ -280,6 +315,18 @@
         <footer class="panel-foot panel-foot--row">
           <button id="btn-copy-pgn" class="btn btn--primary" type="button" data-i18n="pgn.copy">COPY</button>
           <button id="btn-download-pgn" class="btn btn--ghost" type="button" data-i18n="pgn.download">DOWNLOAD .PGN</button>
+        </footer>
+      </div>
+    </div>
+
+    <!-- ============ FULLSCREEN PROMPT (first visit of this tab) ============ -->
+    <div id="modal-fullscreen-prompt" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="fullscreen-prompt-title" data-i18n-aria-label="fullscreenPrompt.aria" aria-label="Fullscreen mode offer">
+      <div class="modal-card modal-card--small fullscreen-prompt-card">
+        <h2 id="fullscreen-prompt-title" data-i18n="fullscreenPrompt.title">FULLSCREEN MODE</h2>
+        <p class="fullscreen-prompt-description" data-i18n="fullscreenPrompt.description">For the best gaming experience, we recommend playing in fullscreen mode.
+It helps you focus on the game and enjoy the experience without distractions.</p>
+        <footer class="panel-foot panel-foot--row fullscreen-prompt-foot">
+          <button id="btn-fullscreen-prompt-ok" class="btn btn--primary btn--lg btn--wide" type="button" data-i18n="fullscreenPrompt.ok">OK</button>
         </footer>
       </div>
     </div>

@@ -121,6 +121,47 @@ const fullscreen = new FullscreenController({
   },
 })
 
+/* ------------------------------------------------- start fullscreen prompt */
+
+const FULLSCREEN_PROMPT_KEY = 'cosmic-chess.fullscreen-prompt.v1'
+
+function fullscreenPromptSeen() {
+  try {
+    return sessionStorage.getItem(FULLSCREEN_PROMPT_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function markFullscreenPromptSeen() {
+  try {
+    sessionStorage.setItem(FULLSCREEN_PROMPT_KEY, '1')
+  } catch {
+    /* storage unavailable: the prompt simply shows again next visit */
+  }
+}
+
+function showFullscreenPromptOnce() {
+  if (fullscreenPromptSeen()) return
+  const modal = $('modal-fullscreen-prompt')
+  if (!modal) return
+  modal.classList.remove('is-hidden')
+  document.body.classList.add('is-modal-open')
+}
+
+function bindFullscreenPrompt() {
+  const modal = $('modal-fullscreen-prompt')
+  const ok = $('btn-fullscreen-prompt-ok')
+  if (!modal || !ok) return
+  ok.addEventListener('click', () => {
+    markFullscreenPromptSeen()
+    modal.classList.add('is-hidden')
+    document.body.classList.remove('is-modal-open')
+    // Inside the click handler: browsers require a user gesture here.
+    void fullscreen.enter()
+  })
+}
+
 let warnedFullscreen = false
 function warnUnsupportedFullscreen() {
   if (fullscreen.supported || warnedFullscreen) return
@@ -164,7 +205,10 @@ document.querySelectorAll('[data-close]').forEach((btn) => {
 
 for (const modal of document.querySelectorAll('.modal')) {
   modal.addEventListener('click', (event) => {
-    if (event.target === modal) closeModal(modal.id)
+    if (event.target !== modal) return
+    // The fullscreen prompt closes only via its OK button (see above).
+    if (modal.id === 'modal-fullscreen-prompt') return
+    closeModal(modal.id)
   })
 }
 
@@ -175,8 +219,14 @@ const modalObserver = new MutationObserver(() => {
 })
 document.querySelectorAll('.modal').forEach((m) => modalObserver.observe(m, { attributes: true, attributeFilter: ['class'] }))
 
+// Escape / backdrop clicks must not dismiss this prompt: it is a one-time
+// offer per tab session and only the OK button closes it (which also
+// records the acknowledgement, so a browser refusal never loops it).
+const fullscreenPromptModal = $('modal-fullscreen-prompt')
+
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return
+  if (fullscreenPromptModal && !fullscreenPromptModal.classList.contains('is-hidden')) return
   const open = [...document.querySelectorAll('.modal')].find((m) => !m.classList.contains('is-hidden'))
   if (open) closeModal(open.id)
 })
@@ -477,9 +527,12 @@ applyTranslations(document)
 bindLanguage()
 bindSettings()
 bindUi()
+bindFullscreenPrompt()
 renderSetup()
 refreshMenu()
 showScreen('menu')
+// Offer fullscreen right away over the main menu (once per tab session).
+showFullscreenPromptOnce()
 setupPwa()
 
 const s = store.get()

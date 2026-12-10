@@ -14,6 +14,13 @@ export default {
   'menu.footer': 'Engine: Betafish (MIT) · Rules: chess.js (BSD-2-Clause)',
   'menu.mainAria': 'Main menu',
   'menu.language': 'Language',
+  'menu.toUniverse': 'Go to Universe',
+  'menu.toUniverseAria': 'Go to the Cosmic Games portal',
+
+  'fullscreenPrompt.title': 'FULLSCREEN MODE',
+  'fullscreenPrompt.description': 'For the best gaming experience, we recommend playing in fullscreen mode.\nIt helps you focus on the game and enjoy the experience without distractions.',
+  'fullscreenPrompt.ok': 'OK',
+  'fullscreenPrompt.aria': 'Fullscreen mode offer',
 
   'summary.side': 'SIDE',
   'summary.time': 'TIME',

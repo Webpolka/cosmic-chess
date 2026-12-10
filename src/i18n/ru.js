@@ -11,6 +11,13 @@ export default {
   'menu.footer': 'Движок: Betafish (MIT) · Правила: chess.js (BSD-2-Clause)',
   'menu.mainAria': 'Главное меню',
   'menu.language': 'Язык',
+  'menu.toUniverse': 'Во Вселенную',
+  'menu.toUniverseAria': 'Перейти на портал Cosmic Games',
+
+  'fullscreenPrompt.title': 'ПОЛНОЭКРАННЫЙ РЕЖИМ',
+  'fullscreenPrompt.description': 'Для наилучшего игрового опыта рекомендуем играть в полноэкранном режиме.\nТак ничто не будет отвлекать от игры, и вы сможете полностью погрузиться в игровой процесс.',
+  'fullscreenPrompt.ok': 'ОК',
+  'fullscreenPrompt.aria': 'Предложение полноэкранного режима',
 
   'summary.side': 'СТОРОНА',
   'summary.time': 'ВРЕМЯ',

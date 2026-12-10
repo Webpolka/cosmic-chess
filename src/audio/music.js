@@ -2,6 +2,8 @@
  * MusicManager — background music streamed from the COSMIC CHESS asset CDN.
  *
  * Rules baked in here:
+ * - Tracks come from the shared cosmic-game-assets CDN export and are
+ *   streamed on demand; nothing is bundled into this project.
  * - Only ONE <audio> element ever exists, so two tracks can never overlap.
  * - Only the chosen track is requested (`preload = "none"`), never all sixteen.
  * - Tracks are shuffled and played through without repeating until every track
@@ -12,12 +14,28 @@
  * - Nothing starts by itself: `start()` must be called from a user gesture.
  */
 
-import { MUSIC_TRACKS } from './music-tracks.js'
-export { MUSIC_TRACKS } from './music-tracks.js'
+const CDN_TRACKS_URL =
+  'https://cdn.jsdelivr.net/gh/Webpolka/cosmic-game-assets@v2.0.0/exports/cdn-tracks.js'
+
+/**
+ * Load the shared CDN_TRACKS list at runtime from the cosmic-game-assets
+ * repository. There is intentionally no local copy of the track list and no
+ * hardcoded fallback URLs: if the export cannot be loaded, music simply
+ * stays silent (the manager treats an empty list as “nothing to play”).
+ * @returns {Promise<string[]>}
+ */
+export async function loadCdnTracks(url = CDN_TRACKS_URL) {
+  const mod = await import(/* @vite-ignore */ url)
+  const tracks = mod?.CDN_TRACKS
+  if (!Array.isArray(tracks)) return []
+  // Keep only usable entries; a broken upstream entry is skipped at play
+  // time by the existing failure handling, so nothing is silently replaced.
+  return tracks.filter((track) => typeof track === 'string' && track.length > 0)
+}
 
 const clamp01 = (value) => {
   const n = Number(value)
-  if (!Number.isFinite(n)) return 0.7
+  if (!Number.isFinite(n)) return 0.25
   return Math.min(1, Math.max(0, n))
 }
 
@@ -37,9 +55,12 @@ export class MusicManager {
    * @param {() => boolean} opts.getEnabled  read the current "music" preference
    * @param {() => number} opts.getVolume    read the current volume (0..1)
    */
-  constructor({ getEnabled = () => false, getVolume = () => 0.7 } = {}) {
+  constructor({ getEnabled = () => false, getVolume = () => 0.25, tracks = null } = {}) {
     this.getEnabled = getEnabled
     this.volume = clamp01(getVolume())
+    // Shared CDN list is loaded lazily; `tracks` may be injected (tests).
+    this.tracksPromise = tracks ? Promise.resolve(tracks.slice()) : null
+    this.tracks = Array.isArray(tracks) ? tracks.slice() : []
     this.el = null
     this.active = false
     this.currentIndex = -1
@@ -119,7 +140,7 @@ export class MusicManager {
     this.failed.add(this.currentIndex)
     this.consecutiveFailures += 1
     this.starting = false
-    if (this.consecutiveFailures >= MUSIC_TRACKS.length) {
+    if (this.tracks.length && this.consecutiveFailures >= this.tracks.length) {
       // Every track failed in a row: stop trying until the user acts again.
       this.givenUp = true
       this.#stopElement()
@@ -130,13 +151,13 @@ export class MusicManager {
   /** Refill the play queue with a fresh random order. */
   #refillQueue() {
     let pool = []
-    for (let i = 0; i < MUSIC_TRACKS.length; i += 1) {
+    for (let i = 0; i < this.tracks.length; i += 1) {
       if (!this.failed.has(i)) pool.push(i)
     }
-    if (!pool.length) {
+    if (!pool.length && this.tracks.length) {
       // All tracks failed at some point: allow a fresh attempt next round.
       this.failed.clear()
-      for (let i = 0; i < MUSIC_TRACKS.length; i += 1) pool.push(i)
+      for (let i = 0; i < this.tracks.length; i += 1) pool.push(i)
     }
     pool = shuffle(pool)
     // Avoid repeating the last track of the previous round as the first of
@@ -144,7 +165,7 @@ export class MusicManager {
     if (pool.length > 1 && this.lastIndex >= 0 && pool[0] === this.lastIndex) {
       pool.push(pool.shift())
     }
-    if (!pool.length && MUSIC_TRACKS.length) {
+    if (!pool.length && this.tracks.length) {
       pool.push(this.lastIndex >= 0 ? this.lastIndex : 0)
     }
     this.queue = pool
@@ -170,7 +191,7 @@ export class MusicManager {
     el.volume = this.volume
 
     try {
-      el.src = MUSIC_TRACKS[index]
+      el.src = this.tracks[index]
       const attempt = el.play()
       if (attempt && typeof attempt.then === 'function') {
         attempt
@@ -219,9 +240,26 @@ export class MusicManager {
     }
   }
 
+  /** Lazily fetch the shared CDN_TRACKS export (once, cached). */
+  #loadTracks() {
+    if (!this.tracksPromise) {
+      this.tracksPromise = loadCdnTracks()
+        .then((tracks) => {
+          this.tracks = tracks
+          return tracks
+        })
+        .catch(() => {
+          this.tracks = []
+          return []
+        })
+    }
+    return this.tracksPromise
+  }
+
   /**
    * Begin playback (or resume after a stop). Must be called inside a user
-   * gesture handler the first time so browsers allow audio.
+   * gesture handler the first time so browsers allow audio. The CDN list is
+   * fetched lazily here; if it is unavailable, music stays silent.
    */
   start() {
     if (this.disposed) return
@@ -232,7 +270,13 @@ export class MusicManager {
     this.queue = []
     const el = this.#ensureElement()
     if (!el.paused) return
-    this.#playNext()
+    if (this.tracks.length) {
+      this.#playNext()
+      return
+    }
+    void this.#loadTracks().then(() => {
+      if (this.#shouldPlay() && this.el?.paused) this.#playNext()
+    })
   }
 
   /** Immediately silence music and release the network stream. */

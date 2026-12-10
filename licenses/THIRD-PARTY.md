@@ -51,8 +51,11 @@ as-is:
 
 Background music is **not** bundled with this project. It is streamed from the
 separate public asset repository
-`https://github.com/Webpolka/cosmic-game-assets` (tag `v1.0.1`) through jsDelivr;
-see `src/audio/music-tracks.js` for the exact track URLs.
+`https://github.com/Webpolka/cosmic-game-assets` (tag `v2.0.0`) through jsDelivr;
+the shared `CDN_TRACKS` export (`exports/cdn-tracks.js`) is loaded at runtime
+by `src/audio/music.js` — there is no local copy of the track list.
+Known upstream issue: that export points track-08 at a `v2.0.3` URL that does
+not exist (404); the player simply skips the broken track.
 
 ## Original assets created for this project
 

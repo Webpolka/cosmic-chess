@@ -78,7 +78,7 @@ export class AudioSystem {
     const source = this.ctx.createBufferSource()
     source.buffer = buffer
     const gain = this.ctx.createGain()
-    const level = (s.sfxVolume ?? 0.8) * volume
+    const level = (s.sfxVolume ?? 0.5) * volume
     gain.gain.value = level
     source.connect(gain).connect(this.ctx.destination)
     source.onended = () => {

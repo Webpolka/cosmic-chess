@@ -1,8 +1,10 @@
 /**
  * Tiny localization runtime.
  *
- * - English is the default; a Russian browser locale switches to Russian.
- * - A manual choice is stored in localStorage and always wins over the browser.
+ * - English is the default; `?lang=en` / `?lang=ru` in the URL always wins
+ *   and is remembered as the manual choice. An absent or invalid `lang`
+ *   parameter falls back to the stored choice, then to English.
+ * - A manual choice is stored in localStorage and wins over the default.
  * - Dictionaries are plain flat key/value maps (en.js, ru.js); adding a language
  *   means adding a dictionary here and one entry to LANGUAGES.
  * - The UI is translated declaratively through `data-i18n*` attributes, so no
@@ -43,21 +45,29 @@ export function isSupported(id) {
   return Object.prototype.hasOwnProperty.call(TRANSLATIONS, id)
 }
 
-/** Manual choice > browser preference > English. */
+function readUrlLocale() {
+  try {
+    const value = new URLSearchParams(window.location.search).get('lang')
+    return value && isSupported(value) ? value : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * URL `?lang=` (en/ru only) > stored manual choice > English.
+ * A valid URL parameter is also persisted, so it behaves like a manual
+ * choice for later plain visits. There is deliberately no browser-locale
+ * guesswork: without a parameter the stored choice (or English) is used.
+ */
 export function detectLocale() {
+  const fromUrl = readUrlLocale()
+  if (fromUrl) {
+    writeStoredLocale(fromUrl)
+    return fromUrl
+  }
   const stored = readStoredLocale()
   if (stored && isSupported(stored)) return stored
-
-  const candidates = []
-  if (typeof navigator !== 'undefined') {
-    if (Array.isArray(navigator.languages)) candidates.push(...navigator.languages)
-    if (typeof navigator.language === 'string') candidates.push(navigator.language)
-  }
-  for (const tag of candidates) {
-    if (typeof tag !== 'string') continue
-    const lower = tag.toLowerCase()
-    if (lower.startsWith('ru')) return 'ru'
-  }
   return FALLBACK
 }
 

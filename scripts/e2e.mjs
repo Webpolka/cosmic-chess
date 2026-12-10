@@ -98,21 +98,37 @@ try {
 
   console.log('\nLanguage')
   await page.goto(BASE, { waitUntil: 'networkidle2' })
+  // Dismiss the once-per-tab fullscreen prompt (sessionStorage then set).
+  await page.waitForSelector('#modal-fullscreen-prompt')
+  check(
+    'fullscreen prompt appears over the menu on first visit',
+    await page.evaluate(() => {
+      const m = document.getElementById('modal-fullscreen-prompt')
+      return !m.classList.contains('is-hidden') && document.getElementById('screen-menu').classList.contains('is-active')
+    }),
+  )
+  await page.click('#btn-fullscreen-prompt-ok')
+  await sleep(200)
+  if (await page.evaluate(() => Boolean(document.fullscreenElement))) {
+    await page.evaluate(() => document.exitFullscreen()).catch(() => {})
+  }
 
-  // Auto-detection from navigator.languages (fresh context, no stored choice).
-  for (const [tag, expected] of [
-    ['ru-RU', 'НОВАЯ ИГРА'],
-    ['en-US', 'NEW GAME'],
+  // English is the default regardless of browser locale; ?lang= overrides.
+  for (const [tag, query, expected] of [
+    ['ru-RU', '', 'NEW GAME'],
+    ['ru-RU', '?lang=ru', 'НОВАЯ ИГРА'],
+    ['en-US', '?lang=en', 'NEW GAME'],
+    ['en-US', '?lang=xx', 'NEW GAME'],
   ]) {
     const probe = await browser.newPage()
     await probe.evaluateOnNewDocument((locale) => {
       Object.defineProperty(navigator, 'language', { get: () => locale })
       Object.defineProperty(navigator, 'languages', { get: () => [locale] })
     }, tag)
-    await probe.goto(BASE, { waitUntil: 'domcontentloaded' })
+    await probe.goto(`${BASE}${query}`, { waitUntil: 'domcontentloaded' })
     await probe.waitForSelector('#btn-new-game [data-i18n="menu.newGame"]')
     const label = await probe.$eval('#btn-new-game [data-i18n="menu.newGame"]', (el) => el.textContent.trim())
-    check(`browser locale ${tag} selects ${expected}`, label === expected, label)
+    check(`locale ${tag} ${query || '(no param)'} selects ${expected}`, label === expected, label)
     await probe.close()
   }
 
@@ -314,6 +330,13 @@ try {
   mobile.on('pageerror', (e) => mobileErrors.push(e.message))
   await mobile.goto(BASE, { waitUntil: 'networkidle2' })
   await mobile.screenshot({ path: `${SHOTS}/06-mobile-menu.png` })
+  // Dismiss the once-per-tab fullscreen prompt before interacting.
+  await mobile.waitForSelector('#btn-fullscreen-prompt-ok')
+  await mobile.click('#btn-fullscreen-prompt-ok')
+  await sleep(200)
+  if (await mobile.evaluate(() => Boolean(document.fullscreenElement))) {
+    await mobile.evaluate(() => document.exitFullscreen()).catch(() => {})
+  }
   await mobile.click('#btn-new-game')
   await waitFor(async () =>
     mobile.evaluate(() => document.getAnimations().every((a) => a.playState === 'finished')),

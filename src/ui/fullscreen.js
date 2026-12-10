@@ -6,6 +6,8 @@
  *   leaving with Escape (or a system gesture) updates the UI too.
  * - Coalesces rapid clicks into one request at a time.
  * - Reports unsupported browsers instead of faking fullscreen.
+ * - `enter()` only ever requests fullscreen; the caller decides when (it
+ *   must be inside a user-gesture handler, e.g. the start-modal OK button).
  */
 import { t } from '../i18n/index.js'
 
@@ -49,26 +51,43 @@ export class FullscreenController {
     this.toggle()
   }
 
-  async toggle() {
-    if (this.pending) return
+  /**
+   * Request fullscreen. Failures go to `onError` instead of rejecting, so
+   * callers can fire-and-forget from a click handler.
+   */
+  async enter() {
+    if (this.pending || this.isFullscreen()) return
     if (!this.supported) {
       this.onError(new Error(t('fullscreen.unsupported')))
       return
     }
     this.pending = true
     try {
-      if (this.isFullscreen()) {
-        await (document.exitFullscreen?.() ?? document.webkitExitFullscreen?.())
-      } else {
-        const request = this.target.requestFullscreen ?? this.target.webkitRequestFullscreen
-        await request.call(this.target)
-      }
+      const request = this.target.requestFullscreen ?? this.target.webkitRequestFullscreen
+      await request.call(this.target)
     } catch (error) {
       this.onError(error instanceof Error ? error : new Error(String(error)))
     } finally {
       this.pending = false
       this.sync()
     }
+  }
+
+  async toggle() {
+    if (this.pending) return
+    if (this.isFullscreen()) {
+      this.pending = true
+      try {
+        await (document.exitFullscreen?.() ?? document.webkitExitFullscreen?.())
+      } catch (error) {
+        this.onError(error instanceof Error ? error : new Error(String(error)))
+      } finally {
+        this.pending = false
+        this.sync()
+      }
+      return
+    }
+    await this.enter()
   }
 
   /** Mirror the real browser state into the button. */
