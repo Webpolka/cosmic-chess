@@ -57,6 +57,14 @@ export function bindInstallPrompt({ onAvailable } = {}) {
     onAvailable?.(visible)
     emit()
   }
+  // Adopt an event captured before this module loaded (inline script in
+  // index.html). Chrome fires the event once per page load; without this,
+  // an early event was lost forever and the button fell back to manual
+  // browser-menu instructions even though the browser offered a prompt.
+  if (window.__cosmicInstallPrompt && !deferredPrompt) {
+    deferredPrompt = window.__cosmicInstallPrompt
+    window.__cosmicInstallPrompt = null
+  }
   window.addEventListener('beforeinstallprompt', (event) => {
     event.preventDefault()
     deferredPrompt = event

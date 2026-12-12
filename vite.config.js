@@ -219,6 +219,9 @@ export default defineConfig({
       injectRegister: false,
       includeAssets: ['icons/*.png', 'icons/*.ico'],
       manifest: {
+        // Stable identity across deploys: Chrome keys the install state to
+        // it, so a changed identity can look like a new, uninstalled app.
+        id: '/',
         name: 'COSMIC CHESS',
         short_name: 'COSMIC CHESS',
         description: 'Space-themed chess against the Betafish engine. Fully offline.',

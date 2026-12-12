@@ -31,6 +31,17 @@
         } catch (e) { /* fall through to the English default */ }
       })()
     </script>
+    <script>
+      // Capture the install prompt as early as possible. Chrome fires
+      // beforeinstallprompt only once per page load; if it arrives before
+      // the app module runs, nobody is listening and the event is lost.
+      // src/pwa/install.js adopts the stashed event when it binds.
+      window.__cosmicInstallPrompt = null
+      window.addEventListener('beforeinstallprompt', function (event) {
+        event.preventDefault()
+        window.__cosmicInstallPrompt = event
+      })
+    </script>
     <meta name="description" content="COSMIC CHESS — a fully offline space-themed chess game against the Betafish engine." />
     <meta name="theme-color" content="#05060f" />
     <link rel="icon" href="./icons/favicon.ico" sizes="any" />

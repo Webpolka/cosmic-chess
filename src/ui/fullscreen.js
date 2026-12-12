@@ -25,7 +25,23 @@ export class FullscreenController {
     this.pending = false
     this.supported = this.#detectSupport()
 
-    this.handleFullscreenChange = () => this.sync()
+    this.handleFullscreenChange = () => {
+      // Undo the browser's own orientation handling. Android Chrome puts
+      // a landscape orientation lock on the tab itself when a page enters
+      // fullscreen; the page never locks anything (no screen.orientation
+      // .lock() call exists here). Without this unlock, the phone stays
+      // forced into landscape and the user cannot return to portrait.
+      // Explicit unlock on BOTH edges: after entering (drop the browser's
+      // lock, keep the physical position free) and after exiting (leave
+      // nothing stuck). unlock() is a no-op without a lock and safe in
+      // browsers without the Orientation API.
+      try {
+        screen.orientation?.unlock?.()
+      } catch {
+        /* orientation API unavailable or not allowed: nothing to undo */
+      }
+      this.sync()
+    }
     document.addEventListener('fullscreenchange', this.handleFullscreenChange)
     document.addEventListener('webkitfullscreenchange', this.handleFullscreenChange)
 

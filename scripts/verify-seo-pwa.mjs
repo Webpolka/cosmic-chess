@@ -299,6 +299,71 @@ try {
     }))
     await ios.close()
 
+    // Early prompt capture: Chrome can fire beforeinstallprompt before the
+    // app module loads. Simulate by holding the JS bundle back, dispatching
+    // the event (the inline head listener must stash it), then releasing
+    // the bundle. The module must adopt the stash, so the click calls
+    // prompt() instead of showing manual browser instructions.
+    const early = await browser.newPage()
+    await blockRealPrompt(early)
+    await early.setViewport({ width: 1280, height: 800 })
+    await early.setRequestInterception(true)
+    let releaseBundle = null
+    const bundleGate = new Promise((r) => { releaseBundle = r })
+    early.on('request', (req) => {
+      ;(async () => {
+        try {
+          if (req.url().includes('/assets/index-') && req.resourceType() === 'script') {
+            await bundleGate
+          }
+          await req.continue()
+        } catch { /* request already handled */ }
+      })()
+    })
+    const earlyReady = early.goto(`${BASE}/`, { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => null)
+    const earlyStashed = await waitFor(async () => early.evaluate(() => {
+      if (!('__cosmicInstallPrompt' in window)) return false
+      if (window.__earlyDispatched) return true
+      const ev = new Event('beforeinstallprompt', { cancelable: true })
+      ev.__testSynthetic = true
+      ev.prompt = async () => { window.__promptCalls = (window.__promptCalls || 0) + 1 }
+      ev.userChoice = Promise.resolve({ outcome: 'dismissed' })
+      window.__earlyDispatched = true
+      window.dispatchEvent(ev)
+      return window.__cosmicInstallPrompt === ev
+    }).catch(() => false), 8000)
+    check('early-capture: inline head listener stashes prompt before module load', Boolean(earlyStashed))
+    releaseBundle()
+    await earlyReady
+    await dismissEntry(early)
+    await early.click('#btn-install')
+    await sleep(300)
+    check('early-capture: module adopted stashed prompt, click called prompt()', await early.evaluate(() => window.__promptCalls === 1))
+    check('early-capture: no manual-instructions modal after adopted prompt', await early.evaluate(() => document.getElementById('modal-install-help-browser').classList.contains('is-hidden')))
+    await early.setRequestInterception(false).catch(() => {})
+    await early.close()
+
+    // Orientation unlock: on fullscreenchange the controller must call
+    // screen.orientation.unlock() (undoes Android Chrome's browser-side
+    // landscape lock on fullscreen entry/exit; the app itself never locks).
+    const fsPage = await browser.newPage()
+    await fsPage.goto(`${BASE}/`, { waitUntil: 'networkidle2' })
+    const unlockCalls = await fsPage.evaluate(() => {
+      let calls = 0
+      try {
+        Object.defineProperty(window.screen, 'orientation', {
+          configurable: true,
+          value: { type: 'portrait-primary', unlock() { calls += 1 } },
+        })
+      } catch {
+        return -1
+      }
+      document.dispatchEvent(new Event('fullscreenchange'))
+      return calls
+    })
+    check('fullscreenchange calls screen.orientation.unlock()', unlockCalls >= 1, `calls=${unlockCalls}`)
+    await fsPage.close()
+
     // Standalone (matchMedia emulation): buttons stay hidden even with prompt.
     const sa = await browser.newPage()
     await sa.evaluateOnNewDocument(() => {
