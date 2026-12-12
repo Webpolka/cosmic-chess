@@ -23,6 +23,10 @@
  *   synthetic beforeinstallprompt makes the click call prompt(); iPhone
  *   Safari UA shows the buttons and opens the Add to Home Screen steps;
  *   display-mode: standalone keeps the buttons hidden.
+ * - Fullscreen entry gate: a normal browser tab shows the prompt before
+ *   the menu; emulated standalone launches (display-mode: standalone -
+ *   Chromium, navigator.standalone - iOS) skip it and open the menu
+ *   directly, including after menu/settings navigation.
  * - RU UI switch updates document.title and meta description.
  *
  * Emulation is not a physical-device install test: no real Android/iOS
@@ -179,7 +183,7 @@ try {
   let manifest = null
   try { manifest = JSON.parse(mf.text) } catch { manifest = null }
   check('manifest 200 + parses', mf.status === 200 && Boolean(manifest), `${mf.status}`)
-  check('manifest identity/display/scope', manifest?.name === 'COSMIC CHESS' && manifest?.display === 'standalone' && manifest?.scope === '.' && manifest?.start_url === '.')
+  check('manifest identity/display/scope', manifest?.name === 'Chess — Cosmic' && manifest?.short_name === 'Chess' && manifest?.id === '/' && manifest?.display === 'standalone' && manifest?.scope === '.' && manifest?.start_url === '.')
   const iconBy = (sizes, purpose) => manifest?.icons?.find((i) => i.sizes === sizes && (purpose ? i.purpose === purpose : !i.purpose || i.purpose === 'any'))
   check('manifest icons: any 192 + any 512', Boolean(iconBy('192x192')) && Boolean(iconBy('512x512', 'any')))
   check('manifest icons: separate maskable 512', manifest?.icons?.some((i) => i.sizes === '512x512' && i.purpose === 'maskable' && i.src.includes('maskable')))
@@ -241,6 +245,7 @@ try {
     await blockRealPrompt(page)
     await page.setViewport({ width: 1280, height: 800 })
     await page.goto(`${BASE}/`, { waitUntil: 'networkidle2' })
+    check('desktop-tab: fullscreen prompt is first screen, menu hidden', await page.evaluate(() => !document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden') && !document.getElementById('screen-menu').classList.contains('is-active')))
     await dismissEntry(page)
     check('desktop: install buttons visible before synthetic beforeinstallprompt', !(await buttonsHidden(page)))
     await page.click('#btn-install')
@@ -373,11 +378,30 @@ try {
         : orig(q))
     })
     await sa.goto(`${BASE}/`, { waitUntil: 'networkidle2' })
-    await dismissEntry(sa)
+    const saMenu = await waitFor(() => sa.evaluate(() => document.getElementById('screen-menu').classList.contains('is-active')), 6000)
+    check('standalone-emu: no fullscreen prompt, menu opens directly', saMenu && await sa.evaluate(() => document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden')))
     await dispatchPrompt(sa, 'accepted')
     await sleep(200)
     check('standalone-emu: install buttons stay hidden', await buttonsHidden(sa))
+    await sa.click('#btn-open-settings')
+    await sleep(250)
+    await sa.evaluate(() => document.querySelector('#modal-settings [data-close]')?.click())
+    await sleep(250)
+    check('standalone-emu: no fullscreen prompt after menu/settings navigation', await sa.evaluate(() => document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden') && document.getElementById('screen-menu').classList.contains('is-active')))
     await sa.close()
+
+    // iOS standalone (navigator.standalone emulation): home-screen launch
+    // skips the fullscreen prompt and opens the menu directly.
+    const iosSa = await browser.newPage()
+    await iosSa.evaluateOnNewDocument(() => {
+      try { Object.defineProperty(window.navigator, 'standalone', { value: true, configurable: true }) } catch { /* navigator not extensible here */ }
+    })
+    await iosSa.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
+    await iosSa.goto(`${BASE}/`, { waitUntil: 'networkidle2' })
+    const iosSaMenu = await waitFor(() => iosSa.evaluate(() => document.getElementById('screen-menu').classList.contains('is-active')), 6000)
+    check('ios-standalone-emu: no fullscreen prompt, menu opens directly', iosSaMenu && await iosSa.evaluate(() => document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden')))
+    check('ios-standalone-emu: install buttons stay hidden', await buttonsHidden(iosSa))
+    await iosSa.close()
 
     // UI RU switch syncs title + meta description.
     const meta = await browser.newPage()

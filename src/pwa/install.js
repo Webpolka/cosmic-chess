@@ -18,7 +18,16 @@ let deferredPrompt = null
 let installed = false
 const listeners = new Set()
 
-function isStandalone() {
+/**
+ * True when the app was launched as an installed PWA (home-screen icon),
+ * not as a normal browser tab. Single source of truth for the install
+ * buttons, and reused by the fullscreen entry gate in main.js: an
+ * installed app already owns the screen, so offering the browser
+ * fullscreen prompt at chess entry is noise. Display-mode only — never
+ * the user agent, which cannot distinguish a tab from an install. The
+ * `fullscreen` display-mode is deliberately not checked: it would
+ * confuse an installed app with a browser fullscreen window. */
+export function isStandalone() {
   if (typeof window === 'undefined') return false
   if (window.matchMedia?.('(display-mode: standalone)').matches) return true
   if (window.matchMedia?.('(display-mode: minimal-ui)').matches) return true

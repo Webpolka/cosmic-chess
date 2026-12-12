@@ -222,8 +222,11 @@ export default defineConfig({
         // Stable identity across deploys: Chrome keys the install state to
         // it, so a changed identity can look like a new, uninstalled app.
         id: '/',
-        name: 'COSMIC CHESS',
-        short_name: 'COSMIC CHESS',
+        // Game first, brand second: installed apps sort and read by game
+        // name on the home screen (Chess — Cosmic, Drafts — Cosmic, ...).
+        // The site brand itself stays COSMIC CHESS everywhere else.
+        name: 'Chess — Cosmic',
+        short_name: 'Chess',
         description: 'Space-themed chess against the Betafish engine. Fully offline.',
         lang: 'en',
         start_url: '.',

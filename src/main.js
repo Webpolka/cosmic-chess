@@ -9,7 +9,7 @@ import { MusicManager } from './audio/music.js'
 import { FullscreenController } from './ui/fullscreen.js'
 import { DIFFICULTIES, TIME_CONTROLS, difficultyById, timeControlById } from './core/options.js'
 import { registerServiceWorker } from './pwa/register.js'
-import { bindInstallPrompt, onInstallAvailability, requestInstall } from './pwa/install.js'
+import { bindInstallPrompt, isStandalone, onInstallAvailability, requestInstall } from './pwa/install.js'
 import { applyTranslations, onLocaleChange, setLocale, t } from './i18n/index.js'
 
 const $ = (id) => document.getElementById(id)
@@ -188,6 +188,14 @@ function bindFullscreenPrompt() {
 }
 
 function requestChessEntry() {
+  // An installed PWA (standalone launch) already owns the screen; skip
+  // the browser fullscreen offer entirely and open the menu directly.
+  // Nothing is remembered: this follows the launch mode each time, so
+  // the same device in a browser tab still gets the prompt.
+  if (isStandalone()) {
+    openMainMenu()
+    return
+  }
   showFullscreenPrompt()
 }
 
@@ -588,6 +596,7 @@ refreshMenu()
 bindOrientationGate()
 // The menu starts hidden (index.html): the fullscreen prompt is the first
 // screen of every new entry. After the button click, openMainMenu() opens it.
+// A standalone PWA launch skips the prompt (see requestChessEntry).
 requestChessEntry()
 setupPwa()
 
