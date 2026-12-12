@@ -128,6 +128,7 @@ export default {
   'settings.uiSounds': 'Звуки интерфейса',
   'settings.effectsVolume': 'Громкость эффектов',
   'settings.board': 'ДОСКА',
+  'settings.fullscreen': 'App Fullscreen',
   'settings.coords': 'Показывать координаты',
   'settings.legal': 'Подсвечивать допустимые ходы',
   'settings.language': 'ЯЗЫК',

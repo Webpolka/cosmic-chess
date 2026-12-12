@@ -7,7 +7,6 @@ import { loadGameRecord, clearGameRecord } from './core/storage.js'
 import { AudioSystem } from './audio/audio.js'
 import { MusicManager } from './audio/music.js'
 import { FullscreenController } from './ui/fullscreen.js'
-import { bindViewportPressLock } from './ui/viewport-press-lock.js'
 import { DIFFICULTIES, TIME_CONTROLS, difficultyById, timeControlById } from './core/options.js'
 import { registerServiceWorker } from './pwa/register.js'
 import { bindInstallPrompt, isStandalone, onInstallAvailability, requestInstall } from './pwa/install.js'
@@ -76,6 +75,41 @@ async function handleInstallClick() {
   const result = await requestInstall({ showHelp: showInstallHelp })
   if (result === 'accepted') view.toast(t('install.opened'), 'ok')
   else if (result === 'dismissed') view.toast(t('install.dismissed'), 'info')
+}
+
+/* ----------------------------------------------------------- universe link */
+
+// The catalog lives outside this app. In a normal browser tab the button
+// is a plain link: the catalog opens in the same tab. Inside the
+// installed PWA (isStandalone() from pwa/install.js — never User-Agent)
+// the same-tab navigation would replace the running app, so the click
+// opens the catalog in a separate browser context instead and the game
+// page (and its saved state) stays alive underneath. window.open runs
+// synchronously in this click handler, so popup blockers allow it.
+const UNIVERSE_URL = 'https://webpolka.github.io/cosmic-games/'
+
+function bindUniverseButton() {
+  const btn = document.querySelector('.universe-btn')
+  if (!btn) return
+  btn.addEventListener('click', (event) => {
+    // Modified clicks (new tab/window) and non-primary buttons keep the
+    // browser's own handling in every mode.
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    if (!isStandalone()) return
+    event.preventDefault()
+    const url = btn.getAttribute('href') || UNIVERSE_URL
+    const opened = window.open(url, '_blank')
+    if (opened) {
+      // No 'noopener' feature above: it would make window.open return
+      // null even on success and break the blocked-popup fallback below.
+      try { opened.opener = null } catch { /* severed already or read-only */ }
+    } else {
+      // The browser blocked the new context. Fall back to a same-tab
+      // navigation so the user still reaches the catalog; the saved game
+      // record survives and can be continued on return.
+      window.location.href = url
+    }
+  })
 }
 
 /* Music is an app-level background stream: the single MusicManager lives
@@ -163,6 +197,13 @@ const fullscreen = new FullscreenController({
    (Esc) never re-opens it while the user stays in chess. */
 const START_MENU = 'menu'
 let entryFullscreen = false
+
+// Keep the Settings switch in step with the real browser state too: an
+// Esc exit while Settings is open must flip it back off. sync() mirrors
+// the top-bar button; this mirrors the switch. openSettings() and the
+// switch's own handler re-sync it as well.
+document.addEventListener('fullscreenchange', () => syncSettingsInputs())
+document.addEventListener('webkitfullscreenchange', () => syncSettingsInputs())
 
 function showFullscreenPrompt() {
   const modal = $('modal-fullscreen-prompt')
@@ -271,6 +312,11 @@ function syncSettingsInputs() {
   $('opt-sfx-vol').value = String(Math.round(s.sfxVolume * 100))
   $('opt-coords').checked = s.showCoords
   $('opt-legal').checked = s.highlightLegal
+  const fsToggle = $('opt-fullscreen')
+  if (fsToggle) {
+    fsToggle.checked = fullscreen.isFullscreen()
+    fsToggle.disabled = !fullscreen.supported || isStandalone()
+  }
   $('set-music').checked = s.music
   $('set-sfx').checked = s.sounds
   $('set-ui-sfx').checked = s.uiSounds
@@ -366,6 +412,21 @@ function bindSettings() {
     store.update({ highlightLegal: event.target.checked })
     controller.board.setHighlightLegal(event.target.checked)
   })
+  // App Fullscreen switch in Settings. Drives the same FullscreenController
+  // as the top-bar button: on, the controller asks the browser; off, it
+  // exits. The switch is re-synced from the real state afterwards (and on
+  // every fullscreenchange via syncSettingsInputs callers), so a refused
+  // request never shows as on. Unsupported browsers and an installed PWA
+  // (which already owns the screen) disable the switch instead of faking it.
+  const fsToggle = $('opt-fullscreen')
+  if (fsToggle) {
+    fsToggle.addEventListener('change', async (event) => {
+      const want = event.target.checked
+      if (want) await fullscreen.enter()
+      else await fullscreen.exit()
+      syncSettingsInputs()
+    })
+  }
 }
 
 /**
@@ -512,6 +573,7 @@ function bindUi() {
   $('btn-game-settings').addEventListener('click', openSettings)
   $('btn-install')?.addEventListener('click', handleInstallClick)
   $('btn-install-settings')?.addEventListener('click', handleInstallClick)
+  bindUniverseButton()
 
   $('btn-continue').addEventListener('click', () => {
     if (!controller.resumeSaved()) {
@@ -632,11 +694,6 @@ bindOrientationGate()
 // A standalone PWA launch skips the prompt (see requestChessEntry).
 requestChessEntry()
 setupPwa()
-// Freeze the page height for the duration of each touch press, so a
-// viewport resize mid-press (Android finishing its fullscreen transition
-// on the first touch) cannot move the pressed button under the finger
-// and retarget the release click. See src/ui/viewport-press-lock.js.
-bindViewportPressLock()
 
 const s = store.get()
 music.setVolume(s.musicVolume)

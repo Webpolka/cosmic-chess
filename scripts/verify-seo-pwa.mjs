@@ -26,17 +26,18 @@
  *   Mobile taps: at a phone viewport the menu Install button must start
  *   the same flow in one tap (prompt() when the event exists, the help
  *   modal when it does not) and must never open Settings. The Settings
- *   button does the same from inside the settings modal. A second mobile
- *   check starts the tap at one viewport height, grows the height while
- *   the finger is still down (Android finishing the fullscreen transition
- *   on the first touch), and requires the release click to stay on the
- *   pressed Install button — the pressed layout position is pinned for
- *   the press (src/ui/viewport-press-lock.js), so the menu cannot move
- *   under the finger. Without the pin this same sequence fires Settings.
+ *   button does the same from inside the settings modal.
  * - Fullscreen entry gate: a normal browser tab shows the prompt before
  *   the menu; emulated standalone launches (display-mode: standalone -
  *   Chromium, navigator.standalone - iOS) skip it and open the menu
  *   directly, including after menu/settings navigation.
+ * - Universe button: normal browser and mobile keep the plain same-tab
+ *   link; emulated standalone (Chromium display-mode and iOS
+ *   navigator.standalone) intercept the click and call window.open on
+ *   the catalog URL in the click handler, leaving the chess page (and
+ *   any saved game) in place; a blocked popup falls back to same-tab
+ *   navigation. window.open is spied/counted here, not a real browser
+ *   context, and no physical-device install is performed or claimed.
  * - RU UI switch updates document.title and meta description.
  *
  * Emulation is not a physical-device install test: no real Android/iOS
@@ -328,61 +329,6 @@ try {
     check('mobile (no prompt event): tap did not open Settings', await mobNoPrompt.evaluate(() => document.getElementById('modal-settings').classList.contains('is-hidden') && document.getElementById('screen-menu').classList.contains('is-active')))
     await mobNoPrompt.close()
 
-    // Resize-during-press (the Android fullscreen-transition jump): finger
-    // down on Install at the smaller height, the viewport grows while the
-    // finger stays down, then release. The click must still hit Install:
-    // the pressed position is pinned for the press by
-    // viewport-press-lock.js, so the menu cannot slide under the finger.
-    // Without the pin, the grown height moves Install down and the release
-    // lands on Settings instead.
-    const mobShift = await browser.newPage()
-    await blockRealPrompt(mobShift)
-    await mobShift.setViewport({ width: 390, height: 700, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
-    await mobShift.evaluateOnNewDocument(() => {
-      window.__clickTargets = []
-      document.addEventListener('click', (e) => window.__clickTargets.push(e.target.id || '(none)'), true)
-    })
-    await mobShift.goto(`${BASE}/`, { waitUntil: 'networkidle2' })
-    await dismissEntry(mobShift)
-    await dispatchPrompt(mobShift, 'dismissed')
-    await sleep(200)
-    const shiftPt = await mobShift.evaluate(() => {
-      const b = document.getElementById('btn-install').getBoundingClientRect()
-      const x = Math.round(b.left + b.width / 2)
-      const y = Math.round(b.top + b.height / 2)
-      // CDP touch points take CSS pixels from the layout viewport origin.
-      // The page may be scrolled under the mobile emulation, so send
-      // client coordinates (the same system getBoundingClientRect uses in
-      // these checks) — subtracting scroll here would press empty space.
-      return { x, y, top: Math.round(b.top) }
-    })
-    const shiftTopBefore = shiftPt.top
-    const shiftCdp = await mobShift.target().createCDPSession()
-    await shiftCdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...shiftPt, id: 1 }] })
-    await sleep(250)
-    await mobShift.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
-    await sleep(350)
-    const shiftMid = await mobShift.evaluate((pt) => {
-      const hit = document.elementFromPoint(pt.x, pt.y)
-      const b = document.getElementById('btn-install').getBoundingClientRect()
-      return { hitId: hit?.id, installTop: Math.round(b.top), viewportH: innerHeight }
-    }, shiftPt)
-    check('mobile resize-during-press: Install still under the finger after resize', shiftMid.hitId === 'btn-install' && Math.abs(shiftMid.installTop - shiftTopBefore) <= 1, JSON.stringify({ ...shiftMid, shiftTopBefore }))
-    await shiftCdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-    await sleep(500)
-    const shiftAfter = await mobShift.evaluate(() => ({
-      clicks: window.__clickTargets,
-      promptCalls: window.__promptCalls,
-      settingsOpen: !document.getElementById('modal-settings').classList.contains('is-hidden'),
-      menuH: Math.round(document.getElementById('screen-menu').getBoundingClientRect().height),
-      pinTransform: document.querySelector('.menu-inner')?.style.transform || '',
-    }))
-    check('mobile resize-during-press: release click still on Install', shiftAfter.clicks.includes('btn-install') && !shiftAfter.clicks.includes('btn-open-settings'), JSON.stringify(shiftAfter.clicks))
-    check('mobile resize-during-press: install flow ran (prompt called)', shiftAfter.promptCalls === 1, JSON.stringify(shiftAfter))
-    check('mobile resize-during-press: Settings did not open', shiftAfter.settingsOpen === false)
-    check('mobile resize-during-press: pin released, new height in effect', shiftAfter.menuH === 844 && shiftAfter.pinTransform === '', JSON.stringify(shiftAfter))
-    await mobShift.close()
-
     // Isolated fresh-context check: visible before any event, visible after.
     const iso = await browser.newPage()
     await blockRealPrompt(iso)
@@ -512,6 +458,101 @@ try {
     check('ios-standalone-emu: no fullscreen prompt, menu opens directly', iosSaMenu && await iosSa.evaluate(() => document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden')))
     check('ios-standalone-emu: install buttons stay hidden', await buttonsHidden(iosSa))
     await iosSa.close()
+
+    // Universe button in a normal tab: the link keeps its default
+    // same-tab navigation (no window.open, no preventDefault).
+    const uniTab = await browser.newPage()
+    await blockRealPrompt(uniTab)
+    await uniTab.setViewport({ width: 1280, height: 800 })
+    await uniTab.goto(`${BASE}/`, { waitUntil: 'networkidle2' })
+    await dismissEntry(uniTab)
+    const uniTabState = await uniTab.evaluate(() => {
+      window.__openCalls = []
+      const origOpen = window.open.bind(window)
+      window.open = (...a) => { window.__openCalls.push(a); return origOpen(...a) }
+      const btn = document.querySelector('.universe-btn')
+      const ev = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })
+      btn.dispatchEvent(ev)
+      return { href: btn.getAttribute('href'), defaultPrevented: ev.defaultPrevented, openCalls: window.__openCalls.length }
+    })
+    check('universe-tab: href is the catalog URL', uniTabState.href === 'https://webpolka.github.io/cosmic-games/', uniTabState.href)
+    check('universe-tab: normal tab keeps same-tab default (no preventDefault, no window.open)', uniTabState.defaultPrevented === false && uniTabState.openCalls === 0, JSON.stringify(uniTabState))
+    await uniTab.close()
+
+    // Universe button in emulated standalone (Chromium display-mode):
+    // the click is intercepted and window.open is called synchronously
+    // in the handler with the catalog URL; the chess page stays put
+    // (no same-tab navigation: location is unchanged).
+    const uniSa = await browser.newPage()
+    await uniSa.evaluateOnNewDocument(() => {
+      const orig = window.matchMedia.bind(window)
+      window.matchMedia = (q) => (q.includes('display-mode: standalone') || q.includes('display-mode: minimal-ui')
+        ? { matches: true, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }
+        : orig(q))
+    })
+    await uniSa.goto(`${BASE}/`, { waitUntil: 'networkidle2' })
+    await waitFor(() => uniSa.evaluate(() => document.getElementById('screen-menu').classList.contains('is-active')), 6000)
+    const uniSaState = await uniSa.evaluate(() => {
+      window.__openCalls = []
+      window.open = (...a) => { window.__openCalls.push(a.map(String)); return {} }
+      const before = location.href
+      const ev = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })
+      document.querySelector('.universe-btn').dispatchEvent(ev)
+      return { before, after: location.href, openCalls: window.__openCalls, defaultPrevented: ev.defaultPrevented }
+    })
+    check('universe-standalone-emu: click intercepted (default prevented)', uniSaState.defaultPrevented === true, JSON.stringify(uniSaState))
+    check('universe-standalone-emu: window.open called once with catalog URL', uniSaState.openCalls.length === 1 && uniSaState.openCalls[0][0] === 'https://webpolka.github.io/cosmic-games/' && uniSaState.openCalls[0][1] === '_blank', JSON.stringify(uniSaState.openCalls))
+    check('universe-standalone-emu: chess page stays (no same-tab navigation)', uniSaState.after === uniSaState.before, JSON.stringify(uniSaState))
+    await uniSa.close()
+
+    // Universe button in emulated standalone with a blocked popup:
+    // window.open returns null, so the click falls back to a same-tab
+    // navigation to the catalog (the saved game record survives).
+    const uniSaBlocked = await browser.newPage()
+    await uniSaBlocked.evaluateOnNewDocument(() => {
+      const orig = window.matchMedia.bind(window)
+      window.matchMedia = (q) => (q.includes('display-mode: standalone') || q.includes('display-mode: minimal-ui')
+        ? { matches: true, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }
+        : orig(q))
+    })
+    await uniSaBlocked.goto(`${BASE}/`, { waitUntil: 'networkidle2' })
+    await waitFor(() => uniSaBlocked.evaluate(() => document.getElementById('screen-menu').classList.contains('is-active')), 6000)
+    const uniBlockedState = await uniSaBlocked.evaluate(() => {
+      window.__openCalls = 0
+      window.open = () => { window.__openCalls += 1; return null }
+      const before = location.href
+      document.querySelector('.universe-btn').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }))
+      return { before, openCalls: window.__openCalls }
+    })
+    check('universe-standalone-blocked: window.open attempted once', uniBlockedState.openCalls === 1, JSON.stringify(uniBlockedState))
+    // Let the fallback navigation happen, then confirm the page itself
+    // moved to the catalog in the same tab (puppeteer tracks the URL
+    // even if the external load then fails or is still in flight).
+    const navigated = await waitFor(async () => {
+      try { return uniSaBlocked.url() === 'https://webpolka.github.io/cosmic-games/' } catch { return false }
+    }, 8000)
+    check('universe-standalone-blocked: fallback navigates same tab to catalog', navigated, `before=${uniBlockedState.before} after=${uniSaBlocked.url()}`)
+    await uniSaBlocked.close()
+
+    // Universe button in emulated iOS standalone (navigator.standalone):
+    // same interception via isStandalone(), here without the
+    // display-mode media queries.
+    const uniIosSa = await browser.newPage()
+    await uniIosSa.evaluateOnNewDocument(() => {
+      try { Object.defineProperty(window.navigator, 'standalone', { value: true, configurable: true }) } catch { /* navigator not extensible here */ }
+    })
+    await uniIosSa.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
+    await uniIosSa.goto(`${BASE}/`, { waitUntil: 'networkidle2' })
+    await waitFor(() => uniIosSa.evaluate(() => document.getElementById('screen-menu').classList.contains('is-active')), 6000)
+    const uniIosState = await uniIosSa.evaluate(() => {
+      window.__openCalls = []
+      window.open = (...a) => { window.__openCalls.push(a.map(String)); return {} }
+      const ev = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })
+      document.querySelector('.universe-btn').dispatchEvent(ev)
+      return { openCalls: window.__openCalls, defaultPrevented: ev.defaultPrevented }
+    })
+    check('universe-ios-standalone-emu: click intercepted and window.open called with catalog URL', uniIosState.defaultPrevented === true && uniIosState.openCalls.length === 1 && uniIosState.openCalls[0][0] === 'https://webpolka.github.io/cosmic-games/', JSON.stringify(uniIosState))
+    await uniIosSa.close()
 
     // UI RU switch syncs title + meta description.
     const meta = await browser.newPage()

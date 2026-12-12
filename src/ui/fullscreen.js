@@ -92,18 +92,24 @@ export class FullscreenController {
   async toggle() {
     if (this.pending) return
     if (this.isFullscreen()) {
-      this.pending = true
-      try {
-        await (document.exitFullscreen?.() ?? document.webkitExitFullscreen?.())
-      } catch (error) {
-        this.onError(error instanceof Error ? error : new Error(String(error)))
-      } finally {
-        this.pending = false
-        this.sync()
-      }
+      await this.exit()
       return
     }
     await this.enter()
+  }
+
+  /** Exit fullscreen if active. Failures go to `onError`, like `enter()`. */
+  async exit() {
+    if (this.pending || !this.isFullscreen()) return
+    this.pending = true
+    try {
+      await (document.exitFullscreen?.() ?? document.webkitExitFullscreen?.())
+    } catch (error) {
+      this.onError(error instanceof Error ? error : new Error(String(error)))
+    } finally {
+      this.pending = false
+      this.sync()
+    }
   }
 
   /** Mirror the real browser state into the button. */

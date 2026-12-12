@@ -225,8 +225,8 @@ try {
       settingsBtn: box('#btn-game-settings'), settingsIcon: box('#btn-game-settings .settings-icon'),
     }
   })
-  check('settings gear is an SVG the same size as the sound note',
-    iconSizes.settingsIcon?.w === 24 && iconSizes.settingsIcon?.h === 24 && iconSizes.settingsIcon?.w === iconSizes.soundIcon?.w,
+  check('settings gear is an SVG a touch smaller than the sound note (button box unchanged)',
+    iconSizes.settingsIcon?.w === 21 && iconSizes.settingsIcon?.h === 21 && iconSizes.settingsIcon?.w < iconSizes.soundIcon?.w,
     JSON.stringify(iconSizes))
   check('top-bar buttons keep their original boxes',
     iconSizes.soundBtn?.w === 42 && iconSizes.fsBtn?.w === 42 && iconSizes.settingsBtn?.w === 42,
@@ -324,6 +324,61 @@ try {
   await sleep(150)
   const coordsAfter = await page.$eval('#board', (el) => el.classList.contains('no-coords'))
   check('coordinate toggle applies immediately', coordsBefore !== coordsAfter)
+  // Settings header: title flush left, close button flush right, centered
+  // vertically (space-between on the header row).
+  const settingsHead = await page.evaluate(() => {
+    const head = document.querySelector('#modal-settings .panel-head')
+    const title = document.getElementById('settings-title')?.getBoundingClientRect()
+    const close = head?.querySelector('[data-close="modal-settings"]')?.getBoundingClientRect()
+    if (!head || !title || !close) return null
+    const cs = getComputedStyle(head)
+    return {
+      justify: cs.justifyContent,
+      align: cs.alignItems,
+      titleGap: title.left - head.getBoundingClientRect().left,
+      closeGap: head.getBoundingClientRect().right - close.right,
+      titleDY: Math.abs((title.top + title.height / 2) - (close.top + close.height / 2)),
+    }
+  })
+  check('settings header: title left, close right, vertically centered',
+    settingsHead?.justify === 'space-between' && settingsHead?.align === 'center' &&
+      settingsHead.titleGap < 22 && settingsHead.closeGap < 22 && settingsHead.titleDY < 12,
+    JSON.stringify(settingsHead))
+  // App Fullscreen switch: reflects the real state and drives the same
+  // controller as the top-bar button. Headless Chrome may refuse the
+  // request; the switch must then stay off, never fake it on.
+  const fsSwitch0 = await page.evaluate(() => {
+    const sw = document.getElementById('opt-fullscreen')
+    return { exists: Boolean(sw), checked: sw?.checked, disabled: sw?.disabled, fs: Boolean(document.fullscreenElement) }
+  })
+  check('settings expose an App Fullscreen switch matching the real state',
+    fsSwitch0.exists && fsSwitch0.checked === fsSwitch0.fs,
+    JSON.stringify(fsSwitch0))
+  await page.click('#opt-fullscreen')
+  await sleep(500)
+  const fsSwitch1 = await page.evaluate(() => {
+    const sw = document.getElementById('opt-fullscreen')
+    const btn = document.getElementById('btn-fullscreen')
+    return { checked: sw?.checked, fs: Boolean(document.fullscreenElement), pressed: btn?.getAttribute('aria-pressed') }
+  })
+  check('fullscreen switch after click matches browser state and top-bar button',
+    fsSwitch1.checked === fsSwitch1.fs && fsSwitch1.pressed === String(fsSwitch1.fs),
+    JSON.stringify(fsSwitch1))
+  if (fsSwitch1.fs) {
+    await page.click('#opt-fullscreen')
+    await sleep(500)
+    const fsSwitch2 = await page.evaluate(() => {
+      const sw = document.getElementById('opt-fullscreen')
+      return { checked: sw?.checked, fs: Boolean(document.fullscreenElement) }
+    })
+    check('fullscreen switch turns real fullscreen back off',
+      fsSwitch2.checked === false && fsSwitch2.fs === false,
+      JSON.stringify(fsSwitch2))
+    await page.screenshot({ path: `${SHOTS}/11-settings-fullscreen-off.png` })
+  } else {
+    console.log('  (headless refused fullscreen; switch stayed off — no fake state)')
+    await page.screenshot({ path: `${SHOTS}/11-settings-fullscreen-refused.png` })
+  }
   await page.click('[data-close="modal-settings"]')
   await sleep(200)
   check('settings modal closes', await page.$eval('#modal-settings', (el) => el.classList.contains('is-hidden')))
@@ -340,6 +395,23 @@ try {
   await page.click('#btn-result-new')
   await sleep(400)
   check('new game from result returns to setup', await page.$eval('#screen-setup', (el) => el.classList.contains('is-active')))
+  await sleep(300)
+  // The New Game back arrow: an SVG chevron centered in its unchanged
+  // 42px box (a text arrow glyph sat low and looked off-center).
+  const backArrow = await page.evaluate(() => {
+    const btn = document.getElementById('btn-setup-back')?.getBoundingClientRect()
+    const arrow = document.querySelector('#btn-setup-back .setup-back-arrow')?.getBoundingClientRect()
+    if (!btn || !arrow) return null
+    return {
+      btnW: Math.round(btn.width), btnH: Math.round(btn.height),
+      arrowW: Math.round(arrow.width), arrowH: Math.round(arrow.height),
+      dx: Math.abs((btn.left + btn.width / 2) - (arrow.left + arrow.width / 2)),
+      dy: Math.abs((btn.top + btn.height / 2) - (arrow.top + arrow.height / 2)),
+    }
+  })
+  check('new game back arrow is an SVG chevron centered in its button',
+    backArrow?.arrowW === 22 && backArrow?.arrowH === 22 && backArrow.dx <= 1 && backArrow.dy <= 1 && backArrow.btnW === 42,
+    JSON.stringify(backArrow))
   await page.click('#btn-setup-back')
 
   console.log('\nCancel / resume engine search')
@@ -453,8 +525,8 @@ try {
     const box = (sel) => { const r = document.querySelector(sel)?.getBoundingClientRect(); return r ? { w: Math.round(r.width), h: Math.round(r.height) } : null }
     return { soundBtn: box('#btn-sound'), soundIcon: box('#btn-sound .sound-icon'), fsBtn: box('#btn-fullscreen'), settingsBtn: box('#btn-game-settings'), settingsIcon: box('#btn-game-settings .settings-icon') }
   })
-  check('mobile: settings gear matches the sound note, boxes unchanged',
-    mobileIcons.settingsIcon?.w === 24 && mobileIcons.settingsIcon?.w === mobileIcons.soundIcon?.w && mobileIcons.soundBtn?.w === 44 && mobileIcons.settingsBtn?.w === 44,
+  check('mobile: settings gear a touch smaller than the sound note, boxes unchanged',
+    mobileIcons.settingsIcon?.w === 21 && mobileIcons.settingsIcon?.w < mobileIcons.soundIcon?.w && mobileIcons.soundBtn?.w === 44 && mobileIcons.settingsBtn?.w === 44,
     JSON.stringify(mobileIcons))
   console.log(`  icon sizes (mobile): ${JSON.stringify(mobileIcons)}`)
   // Installed PWA simulation: emulate the standalone display mode before

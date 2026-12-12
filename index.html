@@ -106,7 +106,7 @@
       <section id="screen-setup" class="screen screen--setup" data-i18n-aria-label="setup.aria" aria-label="New game setup">
         <div class="panel panel--setup" role="dialog" aria-modal="true" aria-labelledby="setup-title">
           <header class="panel-head">
-            <button id="btn-setup-back" class="btn btn--icon" type="button" data-i18n-aria-label="setup.backAria" aria-label="Back to menu">←</button>
+            <button id="btn-setup-back" class="btn btn--icon" type="button" data-i18n-aria-label="setup.backAria" aria-label="Back to menu"><svg class="setup-back-arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15.5 4.5 L8 12 L15.5 19.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <h2 id="setup-title" data-i18n="setup.title">NEW GAME</h2>
             <span class="panel-head-note" data-i18n="setup.note">Mission parameters</span>
           </header>
@@ -314,6 +314,7 @@
           </fieldset>
           <fieldset class="field install-field">
             <legend data-i18n="settings.app">APP</legend>
+            <label class="toggle"><input id="opt-fullscreen" type="checkbox" /><span data-i18n="settings.fullscreen">App Fullscreen</span></label>
             <button id="btn-install-settings" class="btn btn--ghost btn--lg btn--wide" type="button" data-i18n="install.install">INSTALL APP</button>
           </fieldset>
         </div>

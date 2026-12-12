@@ -131,6 +131,7 @@ export default {
   'settings.uiSounds': 'Interface sounds',
   'settings.effectsVolume': 'Effects volume',
   'settings.board': 'BOARD',
+  'settings.fullscreen': 'App Fullscreen',
   'settings.coords': 'Show coordinates',
   'settings.legal': 'Highlight legal moves',
   'settings.language': 'LANGUAGE',
