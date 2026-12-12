@@ -315,6 +315,17 @@ body.is-overlay-open {
   display: block;
 }
 
+/* The sound toggle shows a music note. Same glyph family as the neighbours
+   (text ♪ rendered small, SVG 19px) would look noticeably smaller, so the
+   note is sized so its visible ink matches the fullscreen SVG (~19px in a
+   24 viewBox with padding). The button box itself is unchanged. */
+#btn-sound .sound-icon {
+  width: 24px;
+  height: 24px;
+  display: block;
+  flex: 0 0 auto;
+}
+
 .fs-exit {
   display: none;
 }

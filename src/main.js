@@ -67,10 +67,10 @@ async function handleInstallClick() {
   else if (result === 'dismissed') view.toast(t('install.dismissed'), 'info')
 }
 
-/** Music is a game-session thing: only runs while a live game screen is open. */
-function gameIsActive() {
-  return currentScreen === 'game' && Boolean(controller.session)
-}
+/* Music is an app-level background stream: the single MusicManager lives
+   at boot, above every screen, and stops only when the preferences say
+   music is off. Screen changes (menu/settings/setup/game result) never
+   stop it, so one track keeps playing across every transition. */
 
 /* ----------------------------------------------------------------- controller */
 
@@ -82,7 +82,6 @@ const controller = new GameController({
     const finished = Boolean(controller.session?.result)
     controller.destroy()
     if (finished) clearGameRecord()
-    music.stop()
     refreshMenu()
     showScreen('menu')
   },
@@ -90,7 +89,6 @@ const controller = new GameController({
     const finished = Boolean(controller.session?.result)
     controller.destroy()
     if (finished) clearGameRecord()
-    music.stop()
     renderSetup()
     showScreen('setup')
   },
@@ -338,8 +336,10 @@ function bindSettings() {
 }
 
 /**
- * Music switch. Turning it off stops immediately; turning it on starts right
- * away only when a game is already running (never before LAUNCH GAME).
+ * Music switch. Turning it off stops immediately; turning it on starts
+ * right away from this user gesture, on any screen (the stream keeps
+ * playing across menu/settings/game transitions and never self-starts
+ * while the preference is off).
  */
 function setMusicPreference(enabled) {
   store.update({ music: enabled })
@@ -348,7 +348,7 @@ function setMusicPreference(enabled) {
     music.stop()
     return
   }
-  if (gameIsActive()) music.start()
+  music.start()
 }
 
 /* ---------------------------------------------------------- language switch */
@@ -508,7 +508,6 @@ function bindUi() {
     const finished = Boolean(controller.session?.result)
     controller.destroy()
     if (finished) clearGameRecord()
-    music.stop()
     refreshMenu()
     showScreen('menu')
   })
@@ -521,7 +520,7 @@ function bindUi() {
     $('btn-sound').setAttribute('aria-pressed', String(next))
     $('btn-sound').classList.toggle('is-off', !next)
     if (next) {
-      if (gameIsActive()) music.start()
+      music.start()
     } else {
       music.stop()
     }

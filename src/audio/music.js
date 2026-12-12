@@ -311,8 +311,9 @@ export class MusicManager {
       this.stop()
       return
     }
-    // Nothing is started here on purpose: the caller decides whether a game is
-    // running (music must not begin before the user launches a game).
+    // Nothing is started here on purpose: the caller starts playback from a
+    // user gesture when the preference is turned on. Screen transitions do
+    // not call this, so the stream survives menu/settings/game changes.
   }
 
   /** Instant volume change; never starts playback. */
