@@ -23,7 +23,7 @@ const music = new MusicManager({
 })
 
 view.injectSpriteOnce()
-new Starfield($('starfield'))
+const starfield = new Starfield($('starfield'))
 
 let currentScreen = 'menu'
 
@@ -38,6 +38,16 @@ function showScreen(name) {
   if (name !== 'game') {
     document.body.dataset.tab = 'board'
     setTab('board')
+  }
+  // The starfield canvas repaints every frame over the whole viewport.
+  // During a game it only competes with the moving piece for the phone's
+  // compositor, so pause it on the game screen and draw one static frame.
+  // Menu/setup keep the animation.
+  if (name === 'game') {
+    starfield.stop()
+    starfield.drawStatic()
+  } else {
+    starfield.start()
   }
 }
 
@@ -195,6 +205,28 @@ function requestChessEntry() {
     return
   }
   showFullscreenPrompt()
+}
+
+/* In an installed PWA the top-bar Fullscreen button is hidden completely:
+   the app already owns the screen, so a browser-fullscreen toggle is
+   noise there. Reuses the single isStandalone() definition from
+   pwa/install.js (display-mode standalone/minimal-ui, iOS
+   navigator.standalone; never User-Agent). A normal tab keeps the button
+   and the entry prompt unchanged. Listening to the display-mode queries
+   also catches a late flip into standalone on the same page. */
+function syncFullscreenButtonVisibility() {
+  const btn = $('btn-fullscreen')
+  if (!btn) return
+  btn.classList.toggle('is-hidden', isStandalone())
+}
+
+function bindStandaloneFullscreenVisibility() {
+  syncFullscreenButtonVisibility()
+  for (const query of ['(display-mode: standalone)', '(display-mode: minimal-ui)']) {
+    const mq = window.matchMedia(query)
+    if (typeof mq.addEventListener === 'function') mq.addEventListener('change', syncFullscreenButtonVisibility)
+    else if (typeof mq.addListener === 'function') mq.addListener(syncFullscreenButtonVisibility)
+  }
 }
 
 /* ------------------------------------------------ mobile landscape gate */
@@ -590,6 +622,7 @@ bindLanguage()
 bindSettings()
 bindUi()
 bindFullscreenPrompt()
+bindStandaloneFullscreenVisibility()
 renderSetup()
 refreshMenu()
 bindOrientationGate()

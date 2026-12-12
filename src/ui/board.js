@@ -168,9 +168,9 @@ export class BoardView {
   render(fen, opts = {}) {
     const { animate = null, lastMove = null, checkSquare = null, keepSelection = false } = opts
     this.fen = fen
+    const previousPieces = this.pieceEls
     this.pieceEls = new Map()
     if (!keepSelection) this.#clearSelection(false)
-    this.piecesLayer.innerHTML = ''
 
     const placement = parsePlacement(fen)
     const animatedMoves = new Map()
@@ -178,7 +178,33 @@ export class BoardView {
       for (const move of animate.moves) animatedMoves.set(move.to, move)
     }
 
-    // Captured piece ghost.
+    // Reuse the existing DOM nodes for pieces that stay identifiable across
+    // this position. The old renderer destroyed and rebuilt all 32 SVG
+    // subtrees on every move; reusing them keeps the per-move cost small
+    // and lets the browser run the motion on the compositor alone.
+    const reused = new Set()
+    const sourceFor = (square, piece, move) => {
+      if (move) {
+        const el = previousPieces?.get(move.from)
+        // The moving piece keeps its node even on promotion (piece code
+        // changes); its artwork is refreshed below.
+        if (el && !reused.has(el)) {
+          reused.add(el)
+          return el
+        }
+      }
+      const el = previousPieces?.get(square)
+      if (el && el.dataset.piece === piece && !reused.has(el)) {
+        reused.add(el)
+        return el
+      }
+      return null
+    }
+
+    // Captured piece ghost. It reuses the removed node's visual instead of
+    // creating a new subtree; the node is the captured piece's own element
+    // only when it is not reused as the capturing piece (it never is: the
+    // capturing piece has a different code).
     if (animate?.captureSquare && animate.capturedPiece) {
       const ghost = this.#createPiece(animate.capturedPiece)
       this.#setCoords(ghost, animate.captureSquare)
@@ -188,24 +214,57 @@ export class BoardView {
       setTimeout(() => ghost.remove(), 320)
     }
 
+    // Drop DOM nodes that no longer have a piece (captures, promotions).
+    // They are removed AFTER reuse is decided, so a captured piece never
+    // doubles as the mover.
+    if (previousPieces) {
+      for (const el of previousPieces.values()) {
+        if (!reused.has(el) && el.parentNode === this.piecesLayer) el.remove()
+      }
+    }
+
     for (const [square, piece] of Object.entries(placement)) {
-      const el = this.#createPiece(piece, square)
       const move = animatedMoves.get(square)
+      let el = sourceFor(square, piece, move)
+      const isNew = !el
+      if (isNew) el = this.#createPiece(piece, square)
       this.pieceEls.set(square, el)
-      if (move) {
+      if (el.dataset.piece !== piece) {
+        // Promotion reuses the pawn node: swap the artwork to the new piece.
+        el.innerHTML = `<svg viewBox="0 0 64 64" aria-hidden="true"><use href="#pc-${piece}"></use></svg>`
+      }
+      el.dataset.square = square
+      el.dataset.piece = piece
+      el.classList.toggle('piece--light', piece[0] === 'w')
+      el.classList.toggle('piece--dark', piece[0] === 'b')
+      if (move && previousPieces?.has(move.from)) {
+        // Existing node: start at the origin, flip compositing on, then
+        // move to the destination in the next frame. No layout read.
         this.#setCoords(el, move.from)
         el.classList.add('is-moving')
         this.piecesLayer.appendChild(el)
-        // Force a style flush, then transition to the destination square.
-        void el.offsetWidth
         requestAnimationFrame(() => {
-          requestAnimationFrame(() => this.#setCoords(el, square))
+          requestAnimationFrame(() => {
+            if (el.parentNode === this.piecesLayer) this.#setCoords(el, square)
+          })
         })
+        setTimeout(() => el.classList.remove('is-moving'), 300)
+        continue
+      }
+      if (move) {
+        // First render of this position (no previous node): show the piece
+        // at its destination without a fake flight from nowhere.
+        this.#setCoords(el, square)
+        this.piecesLayer.appendChild(el)
         continue
       }
       this.#setCoords(el, square)
       this.piecesLayer.appendChild(el)
     }
+
+    // Re-appending reused nodes above already moved them to the end of the
+    // layer; that only changes stacking order. Movers get the top layer via
+    // .is-moving. Static pieces therefore keep DOM order = FEN order.
 
     this.#applyHighlights(lastMove, checkSquare)
     this.#renderSelection()

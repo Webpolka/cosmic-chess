@@ -326,6 +326,15 @@ body.is-overlay-open {
   flex: 0 0 auto;
 }
 
+/* Settings gear: same visible ink size as the neighbouring icons.
+   The button box is unchanged (42px desktop, 44px mobile). */
+#btn-game-settings .settings-icon {
+  width: 24px;
+  height: 24px;
+  display: block;
+  flex: 0 0 auto;
+}
+
 .fs-exit {
   display: none;
 }

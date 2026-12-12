@@ -214,6 +214,26 @@ try {
   )
   check('32 pieces rendered', piecesReady)
   check('player clock shows 5:00', (await page.$eval('#clock-player-time', (el) => el.textContent)) === '5:00')
+  const iconSizes = await page.evaluate(() => {
+    const box = (sel) => {
+      const r = document.querySelector(sel)?.getBoundingClientRect()
+      return r ? { w: Math.round(r.width), h: Math.round(r.height) } : null
+    }
+    return {
+      soundBtn: box('#btn-sound'), soundIcon: box('#btn-sound .sound-icon'),
+      fsBtn: box('#btn-fullscreen'), fsIcon: box('#btn-fullscreen .fs-icon'),
+      settingsBtn: box('#btn-game-settings'), settingsIcon: box('#btn-game-settings .settings-icon'),
+    }
+  })
+  check('settings gear is an SVG the same size as the sound note',
+    iconSizes.settingsIcon?.w === 24 && iconSizes.settingsIcon?.h === 24 && iconSizes.settingsIcon?.w === iconSizes.soundIcon?.w,
+    JSON.stringify(iconSizes))
+  check('top-bar buttons keep their original boxes',
+    iconSizes.soundBtn?.w === 42 && iconSizes.fsBtn?.w === 42 && iconSizes.settingsBtn?.w === 42,
+    JSON.stringify(iconSizes))
+  check('fullscreen button visible in a normal browser tab',
+    await page.$eval('#btn-fullscreen', (el) => !el.classList.contains('is-hidden') && getComputedStyle(el).display !== 'none'))
+  console.log(`  icon sizes (desktop): ${JSON.stringify(iconSizes)}`)
 
   console.log('\nPlayer move + engine reply')
   await clickSquare('e2')
@@ -429,6 +449,39 @@ try {
   const boardWidth = await mobile.$eval('#board', (el) => el.getBoundingClientRect().width)
   check('board is large on mobile', boardWidth > 330, `width=${boardWidth}`)
   await mobile.screenshot({ path: `${SHOTS}/07-mobile-game.png` })
+  const mobileIcons = await mobile.evaluate(() => {
+    const box = (sel) => { const r = document.querySelector(sel)?.getBoundingClientRect(); return r ? { w: Math.round(r.width), h: Math.round(r.height) } : null }
+    return { soundBtn: box('#btn-sound'), soundIcon: box('#btn-sound .sound-icon'), fsBtn: box('#btn-fullscreen'), settingsBtn: box('#btn-game-settings'), settingsIcon: box('#btn-game-settings .settings-icon') }
+  })
+  check('mobile: settings gear matches the sound note, boxes unchanged',
+    mobileIcons.settingsIcon?.w === 24 && mobileIcons.settingsIcon?.w === mobileIcons.soundIcon?.w && mobileIcons.soundBtn?.w === 44 && mobileIcons.settingsBtn?.w === 44,
+    JSON.stringify(mobileIcons))
+  console.log(`  icon sizes (mobile): ${JSON.stringify(mobileIcons)}`)
+  // Installed PWA simulation: emulate the standalone display mode before
+  // load. The entry fullscreen prompt must be skipped and the top-bar
+  // Fullscreen button must be hidden with no gap left behind.
+  const pwa = await browser.newPage()
+  // Puppeteer cannot emulate display-mode, so stub matchMedia before load:
+  // the standalone query reports true, every other query stays real.
+  await pwa.evaluateOnNewDocument(() => {
+    const real = window.matchMedia.bind(window)
+    window.matchMedia = (query) =>
+      query.includes('display-mode: standalone')
+        ? { matches: true, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }
+        : real(query)
+  })
+  await pwa.goto(BASE, { waitUntil: 'networkidle2' })
+  const pwaMenu = await waitFor(async () => pwa.evaluate(() => document.getElementById('screen-menu')?.classList.contains('is-active')), 4000)
+  check('standalone PWA: fullscreen entry prompt skipped, menu opens', pwaMenu && (await promptHidden(pwa)))
+  await pwa.click('#btn-new-game')
+  await sleep(200)
+  await pwa.click('#btn-start-game')
+  await sleep(400)
+  check('standalone PWA: top-bar Fullscreen button hidden',
+    await pwa.$eval('#btn-fullscreen', (el) => el.classList.contains('is-hidden') && getComputedStyle(el).display === 'none'))
+  check('standalone PWA: sound and settings buttons remain visible',
+    await pwa.evaluate(() => ['#btn-sound', '#btn-game-settings'].every((s) => { const el = document.querySelector(s); return el && getComputedStyle(el).display !== 'none' })))
+  await pwa.close()
   await mobile.click('.mobile-tabs-btn[data-tab="moves"]')
   await sleep(300)
   const movesVisible = await mobile.evaluate(() => {
