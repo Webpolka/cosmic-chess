@@ -120,6 +120,7 @@ export default {
   'tabs.moves': 'ХОДЫ',
 
   'settings.title': 'НАСТРОЙКИ',
+  'settings.backAria': 'Назад',
   'settings.close': 'Закрыть',
   'settings.audio': 'ЗВУК',
   'settings.music': 'Музыка',

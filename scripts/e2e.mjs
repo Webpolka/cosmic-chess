@@ -324,34 +324,49 @@ try {
   await sleep(150)
   const coordsAfter = await page.$eval('#board', (el) => el.classList.contains('no-coords'))
   check('coordinate toggle applies immediately', coordsBefore !== coordsAfter)
-  // Settings header: title flush left, close button flush right, centered
-  // vertically (space-between on the header row).
+  // Settings header mirrors New Game: back arrow first, title right next
+  // to it, no close cross. The arrow icon must match the New Game one:
+  // same SVG path, 22px glyph in the unchanged 42px button box.
   const settingsHead = await page.evaluate(() => {
     const head = document.querySelector('#modal-settings .panel-head')
     const title = document.getElementById('settings-title')?.getBoundingClientRect()
-    const close = head?.querySelector('[data-close="modal-settings"]')?.getBoundingClientRect()
-    if (!head || !title || !close) return null
+    const back = document.getElementById('btn-settings-back')
+    const backR = back?.getBoundingClientRect()
+    const arrow = back?.querySelector('svg.setup-back-arrow')?.getBoundingClientRect()
+    const setupArrowPath = document.querySelector('#btn-setup-back .setup-back-arrow path')?.getAttribute('d')
+    const backArrowPath = back?.querySelector('.setup-back-arrow path')?.getAttribute('d')
+    if (!head || !title || !backR || !arrow) return null
     const cs = getComputedStyle(head)
     return {
       justify: cs.justifyContent,
       align: cs.alignItems,
-      titleGap: title.left - head.getBoundingClientRect().left,
-      closeGap: head.getBoundingClientRect().right - close.right,
-      titleDY: Math.abs((title.top + title.height / 2) - (close.top + close.height / 2)),
+      backFirst: backR.left < title.left,
+      arrowTitleGap: Math.round(title.left - backR.right),
+      btnW: Math.round(backR.width),
+      btnH: Math.round(backR.height),
+      arrowW: Math.round(arrow.width),
+      arrowH: Math.round(arrow.height),
+      samePath: backArrowPath === setupArrowPath,
+      hasCross: (head.textContent || '').includes('✕'),
+      titleDY: Math.abs((title.top + title.height / 2) - (backR.top + backR.height / 2)),
     }
   })
-  check('settings header: title left, close right, vertically centered',
-    settingsHead?.justify === 'space-between' && settingsHead?.align === 'center' &&
-      settingsHead.titleGap < 22 && settingsHead.closeGap < 22 && settingsHead.titleDY < 12,
+  check('settings header: back arrow left of title, same arrow as New Game, no cross',
+    ['flex-start', 'flow-start'].includes(settingsHead?.justify) && settingsHead?.align === 'center' &&
+      settingsHead.backFirst && settingsHead.btnW === 42 && settingsHead.btnH === 42 &&
+      settingsHead.arrowW === 22 && settingsHead.arrowH === 22 && settingsHead.samePath &&
+      settingsHead.arrowTitleGap >= 8 && settingsHead.arrowTitleGap <= 20 &&
+      settingsHead.titleDY < 12 && !settingsHead.hasCross,
     JSON.stringify(settingsHead))
-  // Settings scroll like New Game: the whole card scrolls (header moves
-  // with the content) while the footer with Done stays pinned at the
-  // bottom and Done spans the full inner width symmetrically. Shrink the
-  // viewport so the card actually overflows, then scroll it to the end.
+  // New Game and Settings share one three-zone layout: header and footer
+  // stay fixed, only the central body scrolls. Shrink the viewport so the
+  // card overflows, then scroll the body to the end and check the parts.
   await page.setViewport({ width: 390, height: 520 })
   await sleep(250)
+  await page.screenshot({ path: `${SHOTS}/12-settings-mobile-short.png` })
   const settingsScroll0 = await page.evaluate(() => {
     const card = document.querySelector('#modal-settings .modal-card')
+    const body = card.querySelector('.setup-body')
     const foot = card.querySelector('.panel-foot')
     const done = foot.querySelector('button')
     const head = card.querySelector('.panel-head')
@@ -359,9 +374,13 @@ try {
     const fr = foot.getBoundingClientRect()
     const br = done.getBoundingClientRect()
     return {
-      overflow: card.scrollHeight > card.clientHeight,
+      bodyOverflow: body.scrollHeight > body.clientHeight,
+      cardOverflow: card.scrollHeight > card.clientHeight + 1,
+      cardScrollTop: card.scrollTop,
       footPos: getComputedStyle(foot).position,
       headTop: head.getBoundingClientRect().top,
+      headH: Math.round(head.getBoundingClientRect().height),
+      cardTop: cr.top,
       footGap: cr.bottom - fr.bottom,
       doneLeftGap: br.left - fr.left,
       doneRightGap: fr.right - br.right,
@@ -371,28 +390,35 @@ try {
     }
   })
   await page.evaluate(() => {
-    const card = document.querySelector('#modal-settings .modal-card')
-    card.scrollTop = card.scrollHeight
+    const body = document.querySelector('#modal-settings .setup-body')
+    body.scrollTop = body.scrollHeight
   })
   await sleep(200)
+  await page.screenshot({ path: `${SHOTS}/13-settings-mobile-scrolled.png` })
   const settingsScroll1 = await page.evaluate(() => {
     const card = document.querySelector('#modal-settings .modal-card')
+    const body = card.querySelector('.setup-body')
     const foot = card.querySelector('.panel-foot')
     const cr = card.getBoundingClientRect()
     const fr = foot.getBoundingClientRect()
     return {
-      scrollTop: card.scrollTop,
+      bodyScrollTop: body.scrollTop,
       headTop: card.querySelector('.panel-head').getBoundingClientRect().top,
+      cardTop: cr.top,
+      cardScrollTop: card.scrollTop,
       footGap: cr.bottom - fr.bottom,
     }
   })
-  const headMoved = Math.round(settingsScroll0.headTop - settingsScroll1.headTop)
-  check('settings footer is pinned while the header scrolls with the content',
-    settingsScroll0.overflow && settingsScroll0.footPos === 'sticky' &&
-      settingsScroll1.scrollTop > 40 && Math.abs(headMoved - settingsScroll1.scrollTop) <= 2 &&
+  check('settings: only the central body scrolls, header and footer stay fixed',
+    settingsScroll0.bodyOverflow && !settingsScroll0.cardOverflow && settingsScroll0.cardScrollTop === 0 &&
+      settingsScroll0.footPos !== 'sticky' &&
+      settingsScroll1.bodyScrollTop > 40 &&
+      Math.abs(settingsScroll1.headTop - settingsScroll0.headTop) <= 1 &&
+      Math.abs(settingsScroll1.cardTop - settingsScroll0.cardTop) <= 1 &&
+      settingsScroll1.cardScrollTop === 0 &&
       Math.abs(settingsScroll1.footGap) <= 2,
     JSON.stringify({ settingsScroll0, settingsScroll1 }))
-  check('settings Done spans the full inner width symmetrically, like New Game Done',
+  check('settings: Done on mobile spans the full inner width symmetrically',
     Math.abs(settingsScroll0.doneLeftGap - settingsScroll0.doneRightGap) <= 1 &&
       settingsScroll0.doneLeftGap > 12 && settingsScroll0.doneW === settingsScroll0.footInnerW &&
       settingsScroll0.doneW >= settingsScroll0.cardW - 80,
@@ -452,9 +478,20 @@ try {
     console.log('  (headless refused fullscreen; switch stayed off — no fake state)')
     await page.screenshot({ path: `${SHOTS}/11-settings-fullscreen-refused.png` })
   }
-  await page.click('[data-close="modal-settings"]')
+  const movesBeforeSettingsClose = await page.$$eval('.hist-move', (n) => n.length)
+  await page.click('#btn-settings-back')
   await sleep(200)
-  check('settings modal closes', await page.$eval('#modal-settings', (el) => el.classList.contains('is-hidden')))
+  check('settings back arrow closes to the game screen without losing the game',
+    (await page.$eval('#modal-settings', (el) => el.classList.contains('is-hidden'))) &&
+      (await page.$eval('#screen-game', (el) => el.classList.contains('is-active'))) &&
+      (await page.$$eval('.hist-move', (n) => n.length)) === movesBeforeSettingsClose,
+    `moves=${movesBeforeSettingsClose}`)
+  await page.click('#btn-game-settings')
+  await sleep(250)
+  check('settings modal reopens', await page.$eval('#modal-settings', (el) => !el.classList.contains('is-hidden')))
+  await page.click('#modal-settings .panel-foot [data-close="modal-settings"]')
+  await sleep(200)
+  check('settings modal closes with Done', await page.$eval('#modal-settings', (el) => el.classList.contains('is-hidden')))
 
   console.log('\nResign → result screen')
   await page.click('#btn-resign')
@@ -485,6 +522,84 @@ try {
   check('new game back arrow is an SVG chevron centered in its button',
     backArrow?.arrowW === 22 && backArrow?.arrowH === 22 && backArrow.dx <= 1 && backArrow.dy <= 1 && backArrow.btnW === 42,
     JSON.stringify(backArrow))
+  // New Game uses the same three-zone layout as Settings: header and
+  // footer fixed, only the central body scrolls. Small viewport first.
+  await page.setViewport({ width: 390, height: 520 })
+  await sleep(250)
+  await page.screenshot({ path: `${SHOTS}/14-newgame-mobile-short.png` })
+  const ngScroll0 = await page.evaluate(() => {
+    const panel = document.querySelector('.panel--setup')
+    const body = panel.querySelector('.setup-body')
+    const foot = panel.querySelector('.panel-foot')
+    const start = document.getElementById('btn-start-game')
+    const head = panel.querySelector('.panel-head')
+    const pr = panel.getBoundingClientRect()
+    const fr = foot.getBoundingClientRect()
+    const br = start.getBoundingClientRect()
+    return {
+      bodyOverflow: body.scrollHeight > body.clientHeight,
+      panelOverflow: panel.scrollHeight > panel.clientHeight + 1,
+      panelScrollTop: panel.scrollTop,
+      footPos: getComputedStyle(foot).position,
+      headShrink: getComputedStyle(head).flexShrink,
+      footShrink: getComputedStyle(foot).flexShrink,
+      bodyGrow: getComputedStyle(body).flexGrow,
+      bodyMinH: getComputedStyle(body).minHeight,
+      bodyOverflowY: getComputedStyle(body).overflowY,
+      headH: Math.round(head.getBoundingClientRect().height),
+      headTop: head.getBoundingClientRect().top,
+      panelTop: pr.top,
+      footGap: pr.bottom - fr.bottom,
+      startLeftGap: br.left - fr.left,
+      startRightGap: fr.right - br.right,
+      startW: Math.round(br.width),
+      footInnerW: Math.round(fr.width - (br.left - fr.left) - (fr.right - br.right)),
+    }
+  })
+  await page.evaluate(() => {
+    const body = document.querySelector('.panel--setup .setup-body')
+    body.scrollTop = body.scrollHeight
+  })
+  await sleep(200)
+  await page.screenshot({ path: `${SHOTS}/15-newgame-mobile-scrolled.png` })
+  const ngScroll1 = await page.evaluate(() => {
+    const panel = document.querySelector('.panel--setup')
+    const body = panel.querySelector('.setup-body')
+    const foot = panel.querySelector('.panel-foot')
+    const pr = panel.getBoundingClientRect()
+    const fr = foot.getBoundingClientRect()
+    const br = document.getElementById('btn-start-game').getBoundingClientRect()
+    return {
+      bodyScrollTop: body.scrollTop,
+      headTop: panel.querySelector('.panel-head').getBoundingClientRect().top,
+      panelTop: pr.top,
+      panelScrollTop: panel.scrollTop,
+      screenScrollTop: document.getElementById('screen-setup').scrollTop,
+      footGap: pr.bottom - fr.bottom,
+      startVisible: br.top >= fr.top && br.bottom <= fr.bottom + 1,
+    }
+  })
+  check('new game: only the central body scrolls, header and footer stay fixed',
+    ngScroll0.bodyOverflow && !ngScroll0.panelOverflow && ngScroll0.panelScrollTop === 0 &&
+      ngScroll0.footPos !== 'sticky' &&
+      ngScroll0.headShrink === '0' && ngScroll0.footShrink === '0' &&
+      ngScroll0.bodyGrow === '1' && ngScroll0.bodyMinH === '0px' && ngScroll0.bodyOverflowY === 'auto' &&
+      ngScroll1.bodyScrollTop > 40 &&
+      Math.abs(ngScroll1.headTop - ngScroll0.headTop) <= 1 &&
+      Math.abs(ngScroll1.panelTop - ngScroll0.panelTop) <= 1 &&
+      ngScroll1.panelScrollTop === 0 && ngScroll1.screenScrollTop === 0 &&
+      Math.abs(ngScroll1.footGap) <= 2 && ngScroll1.startVisible,
+    JSON.stringify({ ngScroll0, ngScroll1 }))
+  check('new game: Launch spans the full inner width symmetrically on mobile',
+    Math.abs(ngScroll0.startLeftGap - ngScroll0.startRightGap) <= 1 &&
+      ngScroll0.startW === ngScroll0.footInnerW,
+    JSON.stringify(ngScroll0))
+  check('new game header is as compact as the settings header',
+    Math.abs(ngScroll0.headH - settingsScroll0.headH) <= 2 && ngScroll0.headH < 70,
+    JSON.stringify({ newGameHeadH: ngScroll0.headH, settingsHeadH: settingsScroll0.headH }))
+  await page.setViewport({ width: 1440, height: 900 })
+  await sleep(250)
+
   await page.click('#btn-setup-back')
 
   console.log('\nCancel / resume engine search')

@@ -123,6 +123,7 @@ export default {
   'tabs.moves': 'MOVES',
 
   'settings.title': 'SETTINGS',
+  'settings.backAria': 'Back',
   'settings.close': 'Close',
   'settings.audio': 'AUDIO',
   'settings.music': 'Music',

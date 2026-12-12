@@ -271,11 +271,11 @@ textarea:focus-visible {
   border-bottom: 1px solid rgba(110, 190, 255, 0.12);
 }
 
-/* Title at the left edge, close button at the right edge. The setup head
-   keeps its note next to the title (the note's auto margin handles the
-   spacing there); modal heads end at the close button. */
+/* Settings mirrors the setup head: the back arrow first, then the title
+   right next to it. The arrow closes the modal (data-close) and returns
+   to the screen underneath. */
 #modal-settings .panel-head {
-  justify-content: space-between;
+  justify-content: flex-start;
 }
 
 .panel-head h2,

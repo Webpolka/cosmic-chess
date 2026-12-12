@@ -229,31 +229,46 @@
 .panel--setup {
   width: min(760px, 100%);
   max-height: calc(100dvh - 2rem);
-  overflow-y: auto;
+  overflow: hidden;
   margin: auto;
   display: flex;
   flex-direction: column;
   animation: card-in 0.28s cubic-bezier(0.2, 0.8, 0.3, 1) both;
 }
 
-.panel--setup .panel-foot {
-  position: sticky;
-  bottom: 0;
-  background: linear-gradient(180deg, rgba(11, 17, 38, 0.92), rgba(7, 11, 26, 0.99));
+/* New Game and Settings share one three-zone layout: the card is a
+   vertical flex column, the header and footer never shrink or move,
+   and only the central body scrolls between them. The header is a
+   little shorter than before (less vertical padding); the close/back
+   button box inside it keeps its size. */
+.panel--setup .panel-head,
+#modal-settings .panel-head {
+  flex-shrink: 0;
+  padding-top: 0.6rem;
+  padding-bottom: 0.6rem;
 }
 
-/* Settings mirrors the New Game panel: the whole card scrolls (header
-   moves with the content) while the footer with Done stays pinned. */
+.panel--setup .panel-foot,
+#modal-settings .panel-foot {
+  flex-shrink: 0;
+}
+
+.panel--setup .setup-body,
+#modal-settings .setup-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Settings card: same flex column as the setup panel. It never scrolls
+   itself; the body above does. The max-height cap keeps the previous
+   90dvh limit and also fits inside the modal padding. */
 #modal-settings .modal-card {
   display: flex;
   flex-direction: column;
-}
-
-#modal-settings .panel-foot {
-  position: sticky;
-  bottom: 0;
-  margin-top: auto;
-  background: linear-gradient(180deg, rgba(11, 17, 38, 0.92), rgba(7, 11, 26, 0.99));
+  overflow: hidden;
+  max-height: min(90dvh, calc(100dvh - 2.5rem));
 }
 
 /* Space between the App Fullscreen switch and the Install App button,
@@ -324,9 +339,10 @@ body.is-overlay-open {
 
 /* -------------------------------------------------------------- fullscreen */
 
-/* Back arrow in New Game: a centered chevron sized like the neighbours'
-   icons, inside the unchanged 42px button box. */
-#btn-setup-back .setup-back-arrow {
+/* Back arrow in New Game and Settings: a centered chevron sized like the
+   neighbours' icons, inside the unchanged 42px button box. */
+#btn-setup-back .setup-back-arrow,
+#btn-settings-back .setup-back-arrow {
   width: 22px;
   height: 22px;
   display: block;
@@ -866,7 +882,7 @@ body.is-mobile-landscape .orientation-stub-text {
   }
 
   .panel--setup {
-    max-height: calc(100dvh - 1rem);
+    max-height: calc(100dvh - 2rem);
   }
 
   .setup-body {

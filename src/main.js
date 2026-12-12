@@ -80,36 +80,24 @@ async function handleInstallClick() {
 /* ----------------------------------------------------------- universe link */
 
 // The catalog lives outside this app. In a normal browser tab the button
-// is a plain link: the catalog opens in the same tab. Inside the
-// installed PWA (isStandalone() from pwa/install.js — never User-Agent)
-// the same-tab navigation would replace the running app, so the click
-// opens the catalog in a separate browser context instead and the game
-// page (and its saved state) stays alive underneath. window.open runs
-// synchronously in this click handler, so popup blockers allow it.
-const UNIVERSE_URL = 'https://webpolka.github.io/cosmic-games/'
-
-function bindUniverseButton() {
+// is a plain link to the catalog in the same tab. In the installed PWA
+// (isStandalone() from pwa/install.js — never User-Agent) the button is
+// hidden completely: there is no exit to the catalog from inside the
+// installed app, and `.is-hidden` (display: none) also removes the space
+// it would occupy. The link itself stays in the markup for browser tabs.
+function syncUniverseButtonVisibility() {
   const btn = document.querySelector('.universe-btn')
   if (!btn) return
-  btn.addEventListener('click', (event) => {
-    // Modified clicks (new tab/window) and non-primary buttons keep the
-    // browser's own handling in every mode.
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-    if (!isStandalone()) return
-    event.preventDefault()
-    const url = btn.getAttribute('href') || UNIVERSE_URL
-    const opened = window.open(url, '_blank')
-    if (opened) {
-      // No 'noopener' feature above: it would make window.open return
-      // null even on success and break the blocked-popup fallback below.
-      try { opened.opener = null } catch { /* severed already or read-only */ }
-    } else {
-      // The browser blocked the new context. Fall back to a same-tab
-      // navigation so the user still reaches the catalog; the saved game
-      // record survives and can be continued on return.
-      window.location.href = url
-    }
-  })
+  btn.classList.toggle('is-hidden', isStandalone())
+}
+
+function bindUniverseButtonVisibility() {
+  syncUniverseButtonVisibility()
+  for (const query of ['(display-mode: standalone)', '(display-mode: minimal-ui)']) {
+    const mq = window.matchMedia(query)
+    if (typeof mq.addEventListener === 'function') mq.addEventListener('change', syncUniverseButtonVisibility)
+    else if (typeof mq.addListener === 'function') mq.addListener(syncUniverseButtonVisibility)
+  }
 }
 
 /* Music is an app-level background stream: the single MusicManager lives
@@ -573,7 +561,6 @@ function bindUi() {
   $('btn-game-settings').addEventListener('click', openSettings)
   $('btn-install')?.addEventListener('click', handleInstallClick)
   $('btn-install-settings')?.addEventListener('click', handleInstallClick)
-  bindUniverseButton()
 
   $('btn-continue').addEventListener('click', () => {
     if (!controller.resumeSaved()) {
@@ -685,6 +672,7 @@ bindLanguage()
 bindSettings()
 bindUi()
 bindFullscreenPrompt()
+bindUniverseButtonVisibility()
 bindStandaloneFullscreenVisibility()
 renderSetup()
 refreshMenu()

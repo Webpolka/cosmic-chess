@@ -31,13 +31,11 @@
  *   the menu; emulated standalone launches (display-mode: standalone -
  *   Chromium, navigator.standalone - iOS) skip it and open the menu
  *   directly, including after menu/settings navigation.
- * - Universe button: normal browser and mobile keep the plain same-tab
- *   link; emulated standalone (Chromium display-mode and iOS
- *   navigator.standalone) intercept the click and call window.open on
- *   the catalog URL in the click handler, leaving the chess page (and
- *   any saved game) in place; a blocked popup falls back to same-tab
- *   navigation. window.open is spied/counted here, not a real browser
- *   context, and no physical-device install is performed or claimed.
+ * - Universe button: normal desktop and mobile browser tabs show it as a
+ *   plain same-tab link to the catalog; emulated standalone launches
+ *   (Chromium display-mode and iOS navigator.standalone) hide it fully
+ *   with display: none, so no empty space remains where it was.
+ *   No click interception exists any more.
  * - RU UI switch updates document.title and meta description.
  *
  * Emulation is not a physical-device install test: no real Android/iOS
@@ -459,8 +457,8 @@ try {
     check('ios-standalone-emu: install buttons stay hidden', await buttonsHidden(iosSa))
     await iosSa.close()
 
-    // Universe button in a normal tab: the link keeps its default
-    // same-tab navigation (no window.open, no preventDefault).
+    // Universe button in a normal tab: visible, plain same-tab link with
+    // its default navigation (no window.open, no preventDefault).
     const uniTab = await browser.newPage()
     await blockRealPrompt(uniTab)
     await uniTab.setViewport({ width: 1280, height: 800 })
@@ -471,18 +469,40 @@ try {
       const origOpen = window.open.bind(window)
       window.open = (...a) => { window.__openCalls.push(a); return origOpen(...a) }
       const btn = document.querySelector('.universe-btn')
+      const b = btn.getBoundingClientRect()
       const ev = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })
       btn.dispatchEvent(ev)
-      return { href: btn.getAttribute('href'), defaultPrevented: ev.defaultPrevented, openCalls: window.__openCalls.length }
+      return {
+        href: btn.getAttribute('href'),
+        visible: !btn.classList.contains('is-hidden') && getComputedStyle(btn).display !== 'none' && b.width > 0 && b.height > 0,
+        defaultPrevented: ev.defaultPrevented,
+        openCalls: window.__openCalls.length,
+      }
     })
-    check('universe-tab: href is the catalog URL', uniTabState.href === 'https://webpolka.github.io/cosmic-games/', uniTabState.href)
-    check('universe-tab: normal tab keeps same-tab default (no preventDefault, no window.open)', uniTabState.defaultPrevented === false && uniTabState.openCalls === 0, JSON.stringify(uniTabState))
+    check('universe-desktop-tab: button visible with catalog href', uniTabState.href === 'https://webpolka.github.io/cosmic-games/' && uniTabState.visible === true, JSON.stringify(uniTabState))
+    check('universe-desktop-tab: plain same-tab default (no preventDefault, no window.open)', uniTabState.defaultPrevented === false && uniTabState.openCalls === 0, JSON.stringify(uniTabState))
     await uniTab.close()
 
+    // Universe button in a normal mobile tab: same plain link, visible.
+    const uniTabMob = await browser.newPage()
+    await blockRealPrompt(uniTabMob)
+    await uniTabMob.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+    await uniTabMob.goto(`${BASE}/`, { waitUntil: 'networkidle2' })
+    await dismissEntry(uniTabMob)
+    const uniMobState = await uniTabMob.evaluate(() => {
+      const btn = document.querySelector('.universe-btn')
+      const b = btn.getBoundingClientRect()
+      return {
+        href: btn.getAttribute('href'),
+        visible: !btn.classList.contains('is-hidden') && getComputedStyle(btn).display !== 'none' && b.width > 0 && b.height > 0,
+      }
+    })
+    check('universe-mobile-tab: button visible with catalog href', uniMobState.href === 'https://webpolka.github.io/cosmic-games/' && uniMobState.visible === true, JSON.stringify(uniMobState))
+    await uniTabMob.close()
+
     // Universe button in emulated standalone (Chromium display-mode):
-    // the click is intercepted and window.open is called synchronously
-    // in the handler with the catalog URL; the chess page stays put
-    // (no same-tab navigation: location is unchanged).
+    // the button is hidden completely - display: none, no box, so no
+    // empty space is reserved where it was.
     const uniSa = await browser.newPage()
     await uniSa.evaluateOnNewDocument(() => {
       const orig = window.matchMedia.bind(window)
@@ -491,67 +511,40 @@ try {
         : orig(q))
     })
     await uniSa.goto(`${BASE}/`, { waitUntil: 'networkidle2' })
-    await waitFor(() => uniSa.evaluate(() => document.getElementById('screen-menu').classList.contains('is-active')), 6000)
+    const uniSaMenu = await waitFor(() => uniSa.evaluate(() => document.getElementById('screen-menu').classList.contains('is-active')), 6000)
     const uniSaState = await uniSa.evaluate(() => {
-      window.__openCalls = []
-      window.open = (...a) => { window.__openCalls.push(a.map(String)); return {} }
-      const before = location.href
-      const ev = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })
-      document.querySelector('.universe-btn').dispatchEvent(ev)
-      return { before, after: location.href, openCalls: window.__openCalls, defaultPrevented: ev.defaultPrevented }
+      const btn = document.querySelector('.universe-btn')
+      const b = btn.getBoundingClientRect()
+      return {
+        hiddenClass: btn.classList.contains('is-hidden'),
+        display: getComputedStyle(btn).display,
+        boxWidth: Math.round(b.width),
+        boxHeight: Math.round(b.height),
+      }
     })
-    check('universe-standalone-emu: click intercepted (default prevented)', uniSaState.defaultPrevented === true, JSON.stringify(uniSaState))
-    check('universe-standalone-emu: window.open called once with catalog URL', uniSaState.openCalls.length === 1 && uniSaState.openCalls[0][0] === 'https://webpolka.github.io/cosmic-games/' && uniSaState.openCalls[0][1] === '_blank', JSON.stringify(uniSaState.openCalls))
-    check('universe-standalone-emu: chess page stays (no same-tab navigation)', uniSaState.after === uniSaState.before, JSON.stringify(uniSaState))
+    check('universe-standalone-emu: button fully hidden (display none, no box, no empty space)', uniSaMenu && uniSaState.hiddenClass === true && uniSaState.display === 'none' && uniSaState.boxWidth === 0 && uniSaState.boxHeight === 0, JSON.stringify(uniSaState))
     await uniSa.close()
 
-    // Universe button in emulated standalone with a blocked popup:
-    // window.open returns null, so the click falls back to a same-tab
-    // navigation to the catalog (the saved game record survives).
-    const uniSaBlocked = await browser.newPage()
-    await uniSaBlocked.evaluateOnNewDocument(() => {
-      const orig = window.matchMedia.bind(window)
-      window.matchMedia = (q) => (q.includes('display-mode: standalone') || q.includes('display-mode: minimal-ui')
-        ? { matches: true, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }
-        : orig(q))
-    })
-    await uniSaBlocked.goto(`${BASE}/`, { waitUntil: 'networkidle2' })
-    await waitFor(() => uniSaBlocked.evaluate(() => document.getElementById('screen-menu').classList.contains('is-active')), 6000)
-    const uniBlockedState = await uniSaBlocked.evaluate(() => {
-      window.__openCalls = 0
-      window.open = () => { window.__openCalls += 1; return null }
-      const before = location.href
-      document.querySelector('.universe-btn').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }))
-      return { before, openCalls: window.__openCalls }
-    })
-    check('universe-standalone-blocked: window.open attempted once', uniBlockedState.openCalls === 1, JSON.stringify(uniBlockedState))
-    // Let the fallback navigation happen, then confirm the page itself
-    // moved to the catalog in the same tab (puppeteer tracks the URL
-    // even if the external load then fails or is still in flight).
-    const navigated = await waitFor(async () => {
-      try { return uniSaBlocked.url() === 'https://webpolka.github.io/cosmic-games/' } catch { return false }
-    }, 8000)
-    check('universe-standalone-blocked: fallback navigates same tab to catalog', navigated, `before=${uniBlockedState.before} after=${uniSaBlocked.url()}`)
-    await uniSaBlocked.close()
-
     // Universe button in emulated iOS standalone (navigator.standalone):
-    // same interception via isStandalone(), here without the
-    // display-mode media queries.
+    // hidden the same way, without the display-mode media queries.
     const uniIosSa = await browser.newPage()
     await uniIosSa.evaluateOnNewDocument(() => {
       try { Object.defineProperty(window.navigator, 'standalone', { value: true, configurable: true }) } catch { /* navigator not extensible here */ }
     })
     await uniIosSa.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
     await uniIosSa.goto(`${BASE}/`, { waitUntil: 'networkidle2' })
-    await waitFor(() => uniIosSa.evaluate(() => document.getElementById('screen-menu').classList.contains('is-active')), 6000)
+    const uniIosSaMenu = await waitFor(() => uniIosSa.evaluate(() => document.getElementById('screen-menu').classList.contains('is-active')), 6000)
     const uniIosState = await uniIosSa.evaluate(() => {
-      window.__openCalls = []
-      window.open = (...a) => { window.__openCalls.push(a.map(String)); return {} }
-      const ev = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })
-      document.querySelector('.universe-btn').dispatchEvent(ev)
-      return { openCalls: window.__openCalls, defaultPrevented: ev.defaultPrevented }
+      const btn = document.querySelector('.universe-btn')
+      const b = btn.getBoundingClientRect()
+      return {
+        hiddenClass: btn.classList.contains('is-hidden'),
+        display: getComputedStyle(btn).display,
+        boxWidth: Math.round(b.width),
+        boxHeight: Math.round(b.height),
+      }
     })
-    check('universe-ios-standalone-emu: click intercepted and window.open called with catalog URL', uniIosState.defaultPrevented === true && uniIosState.openCalls.length === 1 && uniIosState.openCalls[0][0] === 'https://webpolka.github.io/cosmic-games/', JSON.stringify(uniIosState))
+    check('universe-ios-standalone-emu: button fully hidden (display none, no box, no empty space)', uniIosSaMenu && uniIosState.hiddenClass === true && uniIosState.display === 'none' && uniIosState.boxWidth === 0 && uniIosState.boxHeight === 0, JSON.stringify(uniIosState))
     await uniIosSa.close()
 
     // UI RU switch syncs title + meta description.
