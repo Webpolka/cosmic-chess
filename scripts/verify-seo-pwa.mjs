@@ -23,6 +23,16 @@
  *   synthetic beforeinstallprompt makes the click call prompt(); iPhone
  *   Safari UA shows the buttons and opens the Add to Home Screen steps;
  *   display-mode: standalone keeps the buttons hidden.
+ *   Mobile taps: at a phone viewport the menu Install button must start
+ *   the same flow in one tap (prompt() when the event exists, the help
+ *   modal when it does not) and must never open Settings. The Settings
+ *   button does the same from inside the settings modal. A second mobile
+ *   check starts the tap at one viewport height, grows the height while
+ *   the finger is still down (Android finishing the fullscreen transition
+ *   on the first touch), and requires the release click to stay on the
+ *   pressed Install button — the pressed layout position is pinned for
+ *   the press (src/ui/viewport-press-lock.js), so the menu cannot move
+ *   under the finger. Without the pin this same sequence fires Settings.
  * - Fullscreen entry gate: a normal browser tab shows the prompt before
  *   the menu; emulated standalone launches (display-mode: standalone -
  *   Chromium, navigator.standalone - iOS) skip it and open the menu
@@ -272,6 +282,106 @@ try {
     check('desktop: settings button called prompt() via same module', await page.evaluate(() => window.__promptCalls === 2))
     check('desktop: buttons hidden after accepted choice', await buttonsHidden(page))
     await page.close()
+
+    // Mobile taps (touch viewport): one tap on the menu Install button must
+    // start the install flow directly. It must never open Settings — that
+    // was the reported phone-only bug (the finger lands near the Settings
+    // button above; the 12px gap is smaller than a fingertip).
+    const mob = await browser.newPage()
+    await blockRealPrompt(mob)
+    await mob.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+    await mob.goto(`${BASE}/`, { waitUntil: 'networkidle2' })
+    await dismissEntry(mob)
+    await dispatchPrompt(mob, 'dismissed')
+    await sleep(200)
+    const mobGeo = await mob.evaluate(() => {
+      const b = document.getElementById('btn-install').getBoundingClientRect()
+      const s = document.getElementById('btn-open-settings').getBoundingClientRect()
+      const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)
+      return { hitId: hit?.id, gap: Math.round(b.top - s.bottom) }
+    })
+    check('mobile: tap target in Install button centre is the Install button, not Settings', mobGeo.hitId === 'btn-install', JSON.stringify(mobGeo))
+    await mob.tap('#btn-install')
+    await sleep(400)
+    check('mobile: one tap on menu Install calls prompt()', await mob.evaluate(() => window.__promptCalls === 1))
+    check('mobile: menu Install tap did not open Settings', await mob.evaluate(() => document.getElementById('modal-settings').classList.contains('is-hidden') && document.getElementById('screen-menu').classList.contains('is-active')))
+    // Settings button: same flow from inside the modal, still one tap.
+    await dispatchPrompt(mob, 'dismissed')
+    await sleep(200)
+    await mob.tap('#btn-open-settings')
+    await sleep(300)
+    await mob.tap('#btn-install-settings')
+    await sleep(400)
+    check('mobile: one tap on Settings Install calls prompt() too', await mob.evaluate(() => window.__promptCalls === 2))
+    await mob.close()
+
+    // Mobile without an install event: the tap opens the instructions
+    // directly, again with no trip through Settings.
+    const mobNoPrompt = await browser.newPage()
+    await blockRealPrompt(mobNoPrompt)
+    await mobNoPrompt.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+    await mobNoPrompt.goto(`${BASE}/`, { waitUntil: 'networkidle2' })
+    await dismissEntry(mobNoPrompt)
+    await mobNoPrompt.tap('#btn-install')
+    await sleep(400)
+    check('mobile (no prompt event): tap opens install instructions directly', await mobNoPrompt.evaluate(() => !document.getElementById('modal-install-help-browser').classList.contains('is-hidden')))
+    check('mobile (no prompt event): tap did not open Settings', await mobNoPrompt.evaluate(() => document.getElementById('modal-settings').classList.contains('is-hidden') && document.getElementById('screen-menu').classList.contains('is-active')))
+    await mobNoPrompt.close()
+
+    // Resize-during-press (the Android fullscreen-transition jump): finger
+    // down on Install at the smaller height, the viewport grows while the
+    // finger stays down, then release. The click must still hit Install:
+    // the pressed position is pinned for the press by
+    // viewport-press-lock.js, so the menu cannot slide under the finger.
+    // Without the pin, the grown height moves Install down and the release
+    // lands on Settings instead.
+    const mobShift = await browser.newPage()
+    await blockRealPrompt(mobShift)
+    await mobShift.setViewport({ width: 390, height: 700, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+    await mobShift.evaluateOnNewDocument(() => {
+      window.__clickTargets = []
+      document.addEventListener('click', (e) => window.__clickTargets.push(e.target.id || '(none)'), true)
+    })
+    await mobShift.goto(`${BASE}/`, { waitUntil: 'networkidle2' })
+    await dismissEntry(mobShift)
+    await dispatchPrompt(mobShift, 'dismissed')
+    await sleep(200)
+    const shiftPt = await mobShift.evaluate(() => {
+      const b = document.getElementById('btn-install').getBoundingClientRect()
+      const x = Math.round(b.left + b.width / 2)
+      const y = Math.round(b.top + b.height / 2)
+      // CDP touch points take CSS pixels from the layout viewport origin.
+      // The page may be scrolled under the mobile emulation, so send
+      // client coordinates (the same system getBoundingClientRect uses in
+      // these checks) — subtracting scroll here would press empty space.
+      return { x, y, top: Math.round(b.top) }
+    })
+    const shiftTopBefore = shiftPt.top
+    const shiftCdp = await mobShift.target().createCDPSession()
+    await shiftCdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...shiftPt, id: 1 }] })
+    await sleep(250)
+    await mobShift.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+    await sleep(350)
+    const shiftMid = await mobShift.evaluate((pt) => {
+      const hit = document.elementFromPoint(pt.x, pt.y)
+      const b = document.getElementById('btn-install').getBoundingClientRect()
+      return { hitId: hit?.id, installTop: Math.round(b.top), viewportH: innerHeight }
+    }, shiftPt)
+    check('mobile resize-during-press: Install still under the finger after resize', shiftMid.hitId === 'btn-install' && Math.abs(shiftMid.installTop - shiftTopBefore) <= 1, JSON.stringify({ ...shiftMid, shiftTopBefore }))
+    await shiftCdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await sleep(500)
+    const shiftAfter = await mobShift.evaluate(() => ({
+      clicks: window.__clickTargets,
+      promptCalls: window.__promptCalls,
+      settingsOpen: !document.getElementById('modal-settings').classList.contains('is-hidden'),
+      menuH: Math.round(document.getElementById('screen-menu').getBoundingClientRect().height),
+      pinTransform: document.querySelector('.menu-inner')?.style.transform || '',
+    }))
+    check('mobile resize-during-press: release click still on Install', shiftAfter.clicks.includes('btn-install') && !shiftAfter.clicks.includes('btn-open-settings'), JSON.stringify(shiftAfter.clicks))
+    check('mobile resize-during-press: install flow ran (prompt called)', shiftAfter.promptCalls === 1, JSON.stringify(shiftAfter))
+    check('mobile resize-during-press: Settings did not open', shiftAfter.settingsOpen === false)
+    check('mobile resize-during-press: pin released, new height in effect', shiftAfter.menuH === 844 && shiftAfter.pinTransform === '', JSON.stringify(shiftAfter))
+    await mobShift.close()
 
     // Isolated fresh-context check: visible before any event, visible after.
     const iso = await browser.newPage()

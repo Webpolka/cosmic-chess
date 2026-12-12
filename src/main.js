@@ -7,6 +7,7 @@ import { loadGameRecord, clearGameRecord } from './core/storage.js'
 import { AudioSystem } from './audio/audio.js'
 import { MusicManager } from './audio/music.js'
 import { FullscreenController } from './ui/fullscreen.js'
+import { bindViewportPressLock } from './ui/viewport-press-lock.js'
 import { DIFFICULTIES, TIME_CONTROLS, difficultyById, timeControlById } from './core/options.js'
 import { registerServiceWorker } from './pwa/register.js'
 import { bindInstallPrompt, isStandalone, onInstallAvailability, requestInstall } from './pwa/install.js'
@@ -631,6 +632,11 @@ bindOrientationGate()
 // A standalone PWA launch skips the prompt (see requestChessEntry).
 requestChessEntry()
 setupPwa()
+// Freeze the page height for the duration of each touch press, so a
+// viewport resize mid-press (Android finishing its fullscreen transition
+// on the first touch) cannot move the pressed button under the finger
+// and retarget the release click. See src/ui/viewport-press-lock.js.
+bindViewportPressLock()
 
 const s = store.get()
 music.setVolume(s.musicVolume)
