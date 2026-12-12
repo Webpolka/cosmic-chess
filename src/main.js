@@ -9,6 +9,7 @@ import { MusicManager } from './audio/music.js'
 import { FullscreenController } from './ui/fullscreen.js'
 import { DIFFICULTIES, TIME_CONTROLS, difficultyById, timeControlById } from './core/options.js'
 import { registerServiceWorker } from './pwa/register.js'
+import { bindInstallPrompt, onInstallAvailability, requestInstall } from './pwa/install.js'
 import { applyTranslations, onLocaleChange, setLocale, t } from './i18n/index.js'
 
 const $ = (id) => document.getElementById(id)
@@ -45,6 +46,25 @@ function setTab(tab) {
   document.querySelectorAll('.mobile-tabs-btn').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.tab === tab)
   })
+}
+
+/* ------------------------------------------------------------- PWA install */
+
+function syncInstallButtons(visible) {
+  for (const id of ['btn-install', 'btn-install-settings']) {
+    const btn = $(id)
+    if (btn) btn.classList.toggle('is-hidden', !visible)
+  }
+}
+
+function showInstallHelp(kind) {
+  openModal(kind === 'browser' ? 'modal-install-help-browser' : 'modal-install-help')
+}
+
+async function handleInstallClick() {
+  const result = await requestInstall({ showHelp: showInstallHelp })
+  if (result === 'accepted') view.toast(t('install.opened'), 'ok')
+  else if (result === 'dismissed') view.toast(t('install.dismissed'), 'info')
 }
 
 /** Music is a game-session thing: only runs while a live game screen is open. */
@@ -113,6 +133,10 @@ const fullscreen = new FullscreenController({
   button: $('btn-fullscreen'),
   target: document.documentElement,
   onError: (error) => {
+    // During the entry prompt the menu still needs to open silently: entry
+    // failure never blocks or warns there (the toggle button on the game
+    // screen still reports errors normally).
+    if (entryFullscreen) return
     if (!fullscreen.supported) {
       view.toast(t('fullscreen.unsupported'), 'warn')
       return
@@ -121,52 +145,79 @@ const fullscreen = new FullscreenController({
   },
 })
 
-/* ------------------------------------------------- start fullscreen prompt */
+/* Fullscreen entry gate. The prompt is the first chess screen: it appears
+   on every new entry from the universe (button, Continue, or a direct page
+   load), before the main menu. It closes only from its button, which calls
+   requestFullscreen() inside the click handler; the menu then opens in that
+   same handler whether the request succeeded, was rejected, or is not
+   supported. No storage remembers the choice, and leaving fullscreen later
+   (Esc) never re-opens it while the user stays in chess. */
+const START_MENU = 'menu'
+let entryFullscreen = false
 
-const FULLSCREEN_PROMPT_KEY = 'cosmic-chess.fullscreen-prompt.v1'
-
-function fullscreenPromptSeen() {
-  try {
-    return sessionStorage.getItem(FULLSCREEN_PROMPT_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-function markFullscreenPromptSeen() {
-  try {
-    sessionStorage.setItem(FULLSCREEN_PROMPT_KEY, '1')
-  } catch {
-    /* storage unavailable: the prompt simply shows again next visit */
-  }
-}
-
-function showFullscreenPromptOnce() {
-  if (fullscreenPromptSeen()) return
+function showFullscreenPrompt() {
   const modal = $('modal-fullscreen-prompt')
   if (!modal) return
   modal.classList.remove('is-hidden')
   document.body.classList.add('is-modal-open')
 }
 
+function openMainMenu() {
+  refreshMenu()
+  showScreen(START_MENU)
+}
+
 function bindFullscreenPrompt() {
   const modal = $('modal-fullscreen-prompt')
   const ok = $('btn-fullscreen-prompt-ok')
   if (!modal || !ok) return
-  ok.addEventListener('click', () => {
-    markFullscreenPromptSeen()
+  ok.addEventListener('click', async () => {
     modal.classList.add('is-hidden')
     document.body.classList.remove('is-modal-open')
-    // Inside the click handler: browsers require a user gesture here.
-    void fullscreen.enter()
+    // Request fullscreen now, inside the click handler. enter() reports any
+    // failure through onError (silenced for entry via entryFullscreen). The
+    // menu opens afterwards in every case: success, rejection, unsupported.
+    entryFullscreen = true
+    try {
+      await fullscreen.enter()
+    } finally {
+      entryFullscreen = false
+    }
+    openMainMenu()
   })
 }
 
-let warnedFullscreen = false
-function warnUnsupportedFullscreen() {
-  if (fullscreen.supported || warnedFullscreen) return
-  warnedFullscreen = true
-  view.toast(t('fullscreen.unsupported'), 'warn')
+function requestChessEntry() {
+  showFullscreenPrompt()
+}
+
+/* ------------------------------------------------ mobile landscape gate */
+
+const landscapeQuery = window.matchMedia('(orientation: landscape)')
+const coarsePointerQuery = window.matchMedia('(pointer: coarse)')
+const compactWidthQuery = window.matchMedia('(max-width: 1024px)')
+const finePointerQuery = window.matchMedia('(pointer: fine)')
+
+function syncOrientationGate() {
+  // Mobile = a coarse primary pointer and no fine pointer (mouse), in a
+  // compact viewport. Either signal alone would misclassify narrow desktop
+  // windows, so both must hold with landscape before the stub can appear.
+  const isMobileLandscape =
+    landscapeQuery.matches &&
+    coarsePointerQuery.matches &&
+    !finePointerQuery.matches &&
+    compactWidthQuery.matches
+  document.body.classList.toggle('is-mobile-landscape', isMobileLandscape)
+}
+
+function bindOrientationGate() {
+  syncOrientationGate()
+  for (const query of [landscapeQuery, coarsePointerQuery, finePointerQuery, compactWidthQuery]) {
+    if (typeof query.addEventListener === 'function') query.addEventListener('change', syncOrientationGate)
+    else if (typeof query.addListener === 'function') query.addListener(syncOrientationGate)
+  }
+  window.addEventListener('resize', syncOrientationGate, { passive: true })
+  window.addEventListener('orientationchange', syncOrientationGate, { passive: true })
 }
 
 /* ----------------------------------------------------------- settings modal */
@@ -219,9 +270,9 @@ const modalObserver = new MutationObserver(() => {
 })
 document.querySelectorAll('.modal').forEach((m) => modalObserver.observe(m, { attributes: true, attributeFilter: ['class'] }))
 
-// Escape / backdrop clicks must not dismiss this prompt: it is a one-time
-// offer per tab session and only the OK button closes it (which also
-// records the acknowledgement, so a browser refusal never loops it).
+// Escape / backdrop clicks must not dismiss this prompt: it closes only via
+// its button. The prompt shows on every new entry from the universe — it does
+// not remember earlier visits.
 const fullscreenPromptModal = $('modal-fullscreen-prompt')
 
 document.addEventListener('keydown', (event) => {
@@ -307,6 +358,8 @@ function relocalize() {
   renderSetup()
   view.relocalize()
   fullscreen.sync()
+  // Install buttons keep their visibility; only their labels retranslate
+  // (handled declaratively by applyTranslations).
   if (controller.session) controller.relocalize()
 }
 
@@ -384,7 +437,6 @@ function startGame() {
   })
   // Start music from inside the click handler so browser autoplay rules allow it.
   music.start()
-  warnUnsupportedFullscreen()
 }
 
 /* --------------------------------------------------------------------- menu */
@@ -417,6 +469,8 @@ function bindUi() {
   })
   $('btn-open-settings').addEventListener('click', openSettings)
   $('btn-game-settings').addEventListener('click', openSettings)
+  $('btn-install')?.addEventListener('click', handleInstallClick)
+  $('btn-install-settings')?.addEventListener('click', handleInstallClick)
 
   $('btn-continue').addEventListener('click', () => {
     if (!controller.resumeSaved()) {
@@ -429,7 +483,6 @@ function bindUi() {
     setTab('board')
     view.toast(t('toast.gameRestored'), 'ok')
     music.start()
-    warnUnsupportedFullscreen()
   })
 
   $('btn-setup-back').addEventListener('click', () => {
@@ -504,6 +557,8 @@ function bindUi() {
 /* ---------------------------------------------------------------------- PWA */
 
 function setupPwa() {
+  bindInstallPrompt({ onAvailable: syncInstallButtons })
+  onInstallAvailability(syncInstallButtons)
   registerServiceWorker({
     onNeedRefresh(update) {
       const banner = document.createElement('div')
@@ -530,9 +585,10 @@ bindUi()
 bindFullscreenPrompt()
 renderSetup()
 refreshMenu()
-showScreen('menu')
-// Offer fullscreen right away over the main menu (once per tab session).
-showFullscreenPromptOnce()
+bindOrientationGate()
+// The menu starts hidden (index.html): the fullscreen prompt is the first
+// screen of every new entry. After the button click, openMainMenu() opens it.
+requestChessEntry()
 setupPwa()
 
 const s = store.get()

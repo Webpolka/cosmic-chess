@@ -93,25 +93,44 @@ async function clickSquare(square) {
   await sleep(90)
 }
 
+/* Entry gate (first screen): the fullscreen prompt shows at boot before the
+   main menu. Dismissing it via its button opens the menu — fullscreen may
+   or may not engage in headless; either way the menu must open. */
+async function dismissEntryPrompt(pg) {
+  const shown = await waitFor(
+    async () => pg.evaluate(() => !document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden')),
+    4000,
+  )
+  if (!shown) return false
+  await pg.click('#btn-fullscreen-prompt-ok')
+  await sleep(300)
+  if (await pg.evaluate(() => Boolean(document.fullscreenElement))) {
+    await pg.evaluate(() => document.exitFullscreen()).catch(() => {})
+    await sleep(150)
+  }
+  return true
+}
+
+async function promptHidden(pg) {
+  return pg.evaluate(() => document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden'))
+}
+
 try {
   const newGameLabel = () => page.$eval('#btn-new-game [data-i18n="menu.newGame"]', (el) => el.textContent.trim())
 
   console.log('\nLanguage')
   await page.goto(BASE, { waitUntil: 'networkidle2' })
-  // Dismiss the once-per-tab fullscreen prompt (sessionStorage then set).
-  await page.waitForSelector('#modal-fullscreen-prompt')
+  // Entry gate: the fullscreen prompt is the first screen on every entry
+  // from the universe (i.e. every page load here), before the main menu.
   check(
-    'fullscreen prompt appears over the menu on first visit',
-    await page.evaluate(() => {
-      const m = document.getElementById('modal-fullscreen-prompt')
-      return !m.classList.contains('is-hidden') && document.getElementById('screen-menu').classList.contains('is-active')
-    }),
+    'entry: fullscreen prompt visible at boot, menu hidden behind it',
+    (await waitFor(async () =>
+      page.evaluate(() =>
+        !document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden') &&
+        !document.getElementById('screen-menu').classList.contains('is-active')))) &&
+      (await dismissEntryPrompt(page)) &&
+      page.$eval('#screen-menu', (el) => el.classList.contains('is-active')),
   )
-  await page.click('#btn-fullscreen-prompt-ok')
-  await sleep(200)
-  if (await page.evaluate(() => Boolean(document.fullscreenElement))) {
-    await page.evaluate(() => document.exitFullscreen()).catch(() => {})
-  }
 
   // English is the default regardless of browser locale; ?lang= overrides.
   for (const [tag, query, expected] of [
@@ -142,6 +161,7 @@ try {
     (await page.$eval('#btn-fullscreen', (el) => el.getAttribute('aria-label'))) === 'Включить полноэкранный режим',
   )
   await page.reload({ waitUntil: 'networkidle2' })
+  check('re-entry after reload shows the prompt again', await dismissEntryPrompt(page))
   check('manual language choice survives a reload', (await newGameLabel()) === 'НОВАЯ ИГРА')
   await page.click('#screen-menu [data-lang="en"]')
   await sleep(150)
@@ -185,6 +205,8 @@ try {
   await page.click('#difficulty-select [data-level="2"]')
   await page.screenshot({ path: `${SHOTS}/02-setup.png` })
   await page.click('#btn-start-game')
+  await sleep(300)
+  check('no fullscreen prompt when the game starts (entry only)', await promptHidden(page))
 
   const piecesReady = await waitFor(
     async () => (await page.$$eval('.board-pieces .piece', (n) => n.length)) === 32,
@@ -239,10 +261,19 @@ try {
   console.log('\nPersistence')
   const before = await page.$$eval('.hist-move', (n) => n.length)
   await page.reload({ waitUntil: 'networkidle2' })
-  check('reload returns to the menu', await page.$eval('#screen-menu', (el) => el.classList.contains('is-active')))
+  // A reload is a new entry from the universe: prompt first, menu behind it.
+  check(
+    'reload is a new entry: prompt first, menu still hidden',
+    await waitFor(async () =>
+      page.evaluate(() =>
+        !document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden') &&
+        !document.getElementById('screen-menu').classList.contains('is-active'))),
+  )
+  check('dismissing the entry prompt opens the menu', (await dismissEntryPrompt(page)) && page.$eval('#screen-menu', (el) => el.classList.contains('is-active')))
   check('CONTINUE GAME is offered', await page.$eval('#btn-continue', (el) => !el.classList.contains('is-hidden')))
   await page.click('#btn-continue')
   await sleep(900)
+  check('no fullscreen prompt on Continue (entry only)', await promptHidden(page))
   const restored = await page.$$eval('.hist-move', (n) => n.length)
   check('saved game restored with full history', restored >= before, `restored=${restored} before=${before}`)
   check('no extra engine move was applied on restore', restored === before, `restored=${restored} before=${before}`)
@@ -295,6 +326,8 @@ try {
   await page.click('#btn-new-game')
   await page.click('#difficulty-select [data-level="5"]')
   await page.click('#btn-start-game')
+  await sleep(300)
+  check('no fullscreen prompt on later launches either', await promptHidden(page))
   await waitFor(async () => (await page.$$eval('.board-pieces .piece', (n) => n.length)) === 32, 8000)
   await clickSquare('d2')
   await clickSquare('d4')
@@ -321,6 +354,7 @@ try {
   await sleep(800)
   const offlineOk = await page.evaluate(() => Boolean(document.querySelector('#screen-menu')))
   check('app boots while offline', offlineOk)
+  await dismissEntryPrompt(page)
   await page.setOfflineMode(false)
 
   console.log('\nMobile viewport')
@@ -330,13 +364,27 @@ try {
   mobile.on('pageerror', (e) => mobileErrors.push(e.message))
   await mobile.goto(BASE, { waitUntil: 'networkidle2' })
   await mobile.screenshot({ path: `${SHOTS}/06-mobile-menu.png` })
-  // Dismiss the once-per-tab fullscreen prompt before interacting.
-  await mobile.waitForSelector('#btn-fullscreen-prompt-ok')
-  await mobile.click('#btn-fullscreen-prompt-ok')
-  await sleep(200)
-  if (await mobile.evaluate(() => Boolean(document.fullscreenElement))) {
-    await mobile.evaluate(() => document.exitFullscreen()).catch(() => {})
-  }
+  check(
+    'mobile: entry prompt is the first screen (menu hidden behind it)',
+    (await waitFor(async () =>
+      mobile.evaluate(() =>
+        !document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden') &&
+        !document.getElementById('screen-menu').classList.contains('is-active')), 4000)) &&
+      (await dismissEntryPrompt(mobile)) &&
+      mobile.$eval('#screen-menu', (el) => el.classList.contains('is-active')),
+  )
+  const stubVisibleOn = (pg) => pg.evaluate(() => {
+    const el = document.getElementById('orientation-stub')
+    return getComputedStyle(el).display !== 'none' && document.body.classList.contains('is-mobile-landscape')
+  })
+  // The stub must cover every screen, starting with the menu itself.
+  check('mobile portrait menu: stub hidden', !(await stubVisibleOn(mobile)))
+  await mobile.setViewport({ width: 844, height: 390, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+  await sleep(300)
+  check('mobile landscape menu: stub shown', await stubVisibleOn(mobile))
+  await mobile.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+  await sleep(300)
+  check('mobile back to portrait menu: stub hidden', !(await stubVisibleOn(mobile)))
   await mobile.click('#btn-new-game')
   await waitFor(async () =>
     mobile.evaluate(() => document.getAnimations().every((a) => a.playState === 'finished')),
@@ -355,8 +403,25 @@ try {
       mobileSetup.bottom <= mobileSetup.h + 1,
     JSON.stringify(mobileSetup),
   )
+  // Same stub over the setup screen.
+  await mobile.setViewport({ width: 844, height: 390, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+  await sleep(300)
+  check('mobile landscape setup: stub shown', await stubVisibleOn(mobile))
+  await mobile.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+  await sleep(300)
+  check('mobile back to portrait setup: stub hidden', !(await stubVisibleOn(mobile)))
   await mobile.click('#btn-start-game')
+  await sleep(300)
+  check('mobile: no fullscreen prompt when the game starts', await promptHidden(mobile))
   await waitFor(async () => (await mobile.$$eval('.board-pieces .piece', (n) => n.length)) === 32, 8000)
+  // Portrait stub: hidden in portrait, shown in landscape, hidden again.
+  check('mobile portrait game: orientation stub hidden', !(await stubVisibleOn(mobile)))
+  await mobile.setViewport({ width: 844, height: 390, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+  await sleep(300)
+  check('mobile landscape game: orientation stub shown', await stubVisibleOn(mobile))
+  await mobile.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+  await sleep(300)
+  check('mobile back to portrait game: stub hidden', !(await stubVisibleOn(mobile)))
   const overflow = await mobile.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   )
@@ -374,6 +439,16 @@ try {
   check('mobile MOVES tab swaps the panel', movesVisible)
   await mobile.screenshot({ path: `${SHOTS}/09-mobile-moves.png` })
   check('no page errors on mobile', mobileErrors.length === 0, mobileErrors.join(' | '))
+  await mobile.close()
+
+  console.log('\nNarrow desktop window')
+  const narrow = await browser.newPage()
+  await narrow.setViewport({ width: 800, height: 400 })
+  await narrow.goto(BASE, { waitUntil: 'networkidle2' })
+  await dismissEntryPrompt(narrow)
+  check('narrow desktop (landscape, fine pointer): no stub', !(await stubVisibleOn(narrow)))
+  await narrow.screenshot({ path: `${SHOTS}/10-narrow-desktop.png` })
+  await narrow.close()
 
   console.log('\nRuntime errors')
   const realErrors = errors.filter((e) => !/favicon|manifest|ERR_INTERNET_DISCONNECTED|Failed to load resource/i.test(e))

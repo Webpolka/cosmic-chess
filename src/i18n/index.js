@@ -1,9 +1,10 @@
 /**
  * Tiny localization runtime.
  *
- * - English is the default; `?lang=en` / `?lang=ru` in the URL always wins
- *   and is remembered as the manual choice. An absent or invalid `lang`
- *   parameter falls back to the stored choice, then to English.
+ * - English is the default; the /en/ or /ru/ path segment wins first,
+ *   then `?lang=en` / `?lang=ru` in the URL, then the stored choice,
+ *   else English. A valid parameter or segment is remembered as the
+ *   manual choice.
  * - A manual choice is stored in localStorage and wins over the default.
  * - Dictionaries are plain flat key/value maps (en.js, ru.js); adding a language
  *   means adding a dictionary here and one entry to LANGUAGES.
@@ -54,13 +55,28 @@ function readUrlLocale() {
   }
 }
 
+function readPathLocale() {
+  try {
+    const segments = window.location.pathname.split('/').filter(Boolean)
+    const last = segments[segments.length - 1]
+    return last === 'en' || last === 'ru' ? last : null
+  } catch {
+    return null
+  }
+}
+
 /**
- * URL `?lang=` (en/ru only) > stored manual choice > English.
- * A valid URL parameter is also persisted, so it behaves like a manual
+ * Path segment (/en/ or /ru/) > URL `?lang=` > stored manual choice > English.
+ * A valid parameter is also persisted, so it behaves like a manual
  * choice for later plain visits. There is deliberately no browser-locale
- * guesswork: without a parameter the stored choice (or English) is used.
+ * guesswork: without a segment or parameter the stored choice (or English) is used.
  */
 export function detectLocale() {
+  const fromPath = readPathLocale()
+  if (fromPath) {
+    writeStoredLocale(fromPath)
+    return fromPath
+  }
   const fromUrl = readUrlLocale()
   if (fromUrl) {
     writeStoredLocale(fromUrl)
@@ -104,6 +120,27 @@ function syncSwitches() {
   }
 }
 
+function setMeta(selector, attr, value) {
+  const el = document.querySelector(selector)
+  if (el && value) el.setAttribute(attr, value)
+}
+
+/**
+ * Keep title/description/social tags in sync with the active language.
+ * The static build already ships correct per-locale tags; this only matters
+ * after an in-place language switch, so crawlers still see the prerender.
+ */
+function syncDocumentMeta() {
+  document.title = t('seo.title')
+  const description = t('seo.description')
+  setMeta('meta[name="description"]', 'content', description)
+  setMeta('meta[property="og:title"]', 'content', t('seo.title'))
+  setMeta('meta[property="og:description"]', 'content', description)
+  setMeta('meta[property="og:locale"]', 'content', currentLocale === 'ru' ? 'ru_RU' : 'en_US')
+  setMeta('meta[name="twitter:title"]', 'content', t('seo.title'))
+  setMeta('meta[name="twitter:description"]', 'content', description)
+}
+
 /**
  * Fill every declaratively translated node in `root`.
  * Supported attributes: data-i18n (text), data-i18n-aria-label, data-i18n-title,
@@ -112,6 +149,7 @@ function syncSwitches() {
 export function applyTranslations(root = document) {
   if (!root) return
   document.documentElement.lang = TRANSLATIONS[currentLocale]?.htmlLang ?? currentLocale
+  syncDocumentMeta()
 
   for (const el of root.querySelectorAll('[data-i18n]')) {
     el.textContent = t(el.dataset.i18n)

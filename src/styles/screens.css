@@ -562,6 +562,48 @@ html:fullscreen .screen--game {
   padding: 1.1rem 1.25rem 1.4rem;
 }
 
+/* Mobile Landscape stub: hidden by default. JS tags <body> with
+   is-mobile-landscape only when (orientation: landscape) matches together
+   with a coarse pointer and a compact width, so a narrow desktop window
+   never shows it. Returning to Portrait removes the class automatically. */
+.orientation-stub {
+  display: none;
+}
+
+body.is-mobile-landscape .orientation-stub {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+  background: linear-gradient(170deg, rgba(7, 11, 26, 0.98), rgba(2, 5, 14, 0.99));
+}
+
+body.is-mobile-landscape .orientation-stub-card {
+  width: min(420px, 100%);
+  text-align: center;
+  padding: 1.6rem 1.25rem;
+  border: 1px solid rgba(110, 190, 255, 0.28);
+  border-radius: 18px;
+  background: rgba(18, 28, 58, 0.6);
+}
+
+body.is-mobile-landscape .orientation-stub-title {
+  margin: 0;
+  font-size: 1rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #eaf8ff;
+}
+
+body.is-mobile-landscape .orientation-stub-text {
+  margin: 0.7rem 0 0;
+  color: var(--muted, #9fb3c8);
+  font-size: 0.92rem;
+  line-height: 1.6;
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;

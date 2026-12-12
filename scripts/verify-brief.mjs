@@ -1,7 +1,7 @@
 /**
  * One-off verification for the Cosmic Chess brief (not part of npm test).
  * Drives the production build in Chrome: language (?lang, switching),
- * fullscreen prompt (sessionStorage lifecycle), volumes (defaults +
+ * fullscreen prompt (shown on every entry into the game), volumes (defaults +
  * persistence + cleared settings), universe button, music CDN, a real game.
  */
 import { spawn } from 'node:child_process'
@@ -45,23 +45,37 @@ page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.
 
 const newGameLabel = (p) => p.$eval('#btn-new-game [data-i18n="menu.newGame"]', (el) => el.textContent.trim())
 
+/* Entry gate: the fullscreen prompt is the first screen on every entry from
+   the universe (page load), before the main menu. Its button attempts
+   fullscreen and then opens the menu whether it succeeded or not. */
+async function dismissEntryPrompt(pg) {
+  const shown = await waitFor(
+    async () => pg.evaluate(() => !document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden')),
+    4000,
+  )
+  if (!shown) return false
+  await pg.click('#btn-fullscreen-prompt-ok')
+  await sleep(300)
+  if (await pg.evaluate(() => Boolean(document.fullscreenElement))) {
+    await pg.evaluate(() => document.exitFullscreen()).catch(() => {})
+    await sleep(150)
+  }
+  return true
+}
+
 try {
   console.log('\n[1] First launch, clean settings')
   await page.goto(BASE, { waitUntil: 'networkidle2' })
   await page.waitForSelector('#modal-fullscreen-prompt')
   await sleep(300)
   check('EN by default', (await newGameLabel(page)) === 'NEW GAME')
-  check('fullscreen prompt visible immediately over menu',
-    await page.evaluate(() => {
-      const m = document.getElementById('modal-fullscreen-prompt')
-      const menu = document.getElementById('screen-menu')
-      return !m.classList.contains('is-hidden') && menu.classList.contains('is-active')
-    }))
+  check('entry: prompt visible at boot, menu hidden behind it',
+    await page.evaluate(() => !document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden') && !document.getElementById('screen-menu').classList.contains('is-active')))
   check('prompt title EN', (await page.$eval('#fullscreen-prompt-title', (el) => el.textContent.trim())) === 'FULLSCREEN MODE')
-  check(' prompt OK button EN', (await page.$eval('#btn-fullscreen-prompt-ok', (el) => el.textContent.trim())) === 'OK')
+  check(' prompt OK button EN', (await page.$eval('#btn-fullscreen-prompt-ok', (el) => el.textContent.trim())) === 'Start Fullscreen')
   await page.screenshot({ path: `${SHOTS}/01-first-launch-en.png` })
 
-  console.log('\n[6] Reload same tab after confirmation -> no prompt')
+  console.log('\n[6] Entry prompt -> OK -> menu opens; no storage flag')
   // Stub requestFullscreen to record the call deterministically in headless.
   await page.evaluate(() => {
     window.__fsCalls = 0
@@ -71,20 +85,21 @@ try {
   await page.click('#btn-fullscreen-prompt-ok')
   await sleep(600)
   check('OK attempted fullscreen once', await page.evaluate(() => window.__fsCalls >= 1 || Boolean(document.fullscreenElement)), String(await page.evaluate(() => window.__fsCalls)))
-  check('prompt hidden after OK', await page.evaluate(() => document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden')))
-  check('sessionStorage flag set', await page.evaluate(() => sessionStorage.getItem('cosmic-chess.fullscreen-prompt.v1') === '1'))
+  check('prompt hidden after OK, main menu opened', await page.evaluate(() => document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden') && document.getElementById('screen-menu').classList.contains('is-active')))
+  check('no fullscreen-prompt storage flag', await page.evaluate(() => sessionStorage.getItem('cosmic-chess.fullscreen-prompt.v1') === null && !Object.keys(sessionStorage).some((k) => k.includes('fullscreen'))))
   check('localStorage has no prompt flag', await page.evaluate(() => !Object.keys(localStorage).some((k) => k.includes('fullscreen'))))
   if (await page.evaluate(() => Boolean(document.fullscreenElement))) await page.evaluate(() => document.exitFullscreen()).catch(() => {})
   await page.reload({ waitUntil: 'networkidle2' })
   await sleep(400)
-  check('no prompt after reload in same tab', await page.evaluate(() => document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden')))
+  check('prompt again on new entry after reload (menu hidden)', await page.evaluate(() => !document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden') && !document.getElementById('screen-menu').classList.contains('is-active')))
+  await dismissEntryPrompt(page)
 
   console.log('\n[7] New tab -> prompt again')
   const tab2 = await browser.newPage()
   await tab2.setViewport({ width: 1280, height: 800 })
   await tab2.goto(BASE, { waitUntil: 'networkidle2' })
   await sleep(400)
-  check('prompt visible in new tab', await tab2.evaluate(() => !document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden')))
+  check('prompt at boot in new tab (menu hidden)', await tab2.evaluate(() => !document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden') && !document.getElementById('screen-menu').classList.contains('is-active')))
   await tab2.close()
 
   console.log('\n[2][3] ?lang=ru / ?lang=en / invalid')
@@ -94,7 +109,7 @@ try {
   await sleep(300)
   check('?lang=ru -> Russian UI', (await newGameLabel(ruPage)) === 'НОВАЯ ИГРА')
   check('?lang=ru prompt title RU', (await ruPage.$eval('#fullscreen-prompt-title', (el) => el.textContent.trim())) === 'ПОЛНОЭКРАННЫЙ РЕЖИМ')
-  check('?lang=ru OK button RU', (await ruPage.$eval('#btn-fullscreen-prompt-ok', (el) => el.textContent.trim())) === 'ОК')
+  check('?lang=ru OK button RU', (await ruPage.$eval('#btn-fullscreen-prompt-ok', (el) => el.textContent.trim())) === 'Начать Fullscreen')
   check('?lang=ru universe button RU', (await ruPage.$eval('.universe-btn [data-i18n="menu.toUniverse"]', (el) => el.textContent.trim())) === 'Во Вселенную')
   await ruPage.screenshot({ path: `${SHOTS}/02-lang-ru.png` })
   await ruPage.close()
@@ -116,12 +131,8 @@ try {
   await badPage.close()
 
   console.log('\n[4] Live language switch without reload (game preserved)')
-  await page.evaluate(() => sessionStorage.clear())
   await page.reload({ waitUntil: 'networkidle2' })
-  await sleep(300)
-  // prompt shows again; dismiss via OK (real click)
-  await page.click('#btn-fullscreen-prompt-ok'); await sleep(300)
-  if (await page.evaluate(() => Boolean(document.fullscreenElement))) await page.evaluate(() => document.exitFullscreen()).catch(() => {})
+  await dismissEntryPrompt(page)
   await page.click('#screen-menu [data-lang="ru"]'); await sleep(250)
   check('switch to RU live', (await newGameLabel(page)) === 'НОВАЯ ИГРА')
   check('html lang = ru', (await page.$eval('html', (el) => el.lang)) === 'ru')
@@ -145,10 +156,9 @@ try {
 
   console.log('\n[9][10] Volumes: defaults, change+persist, clear->defaults')
   // Clean settings on this page context
-  await page.evaluate(() => { localStorage.clear(); sessionStorage.clear() })
+  await page.evaluate(() => { localStorage.clear() })
   await page.reload({ waitUntil: 'networkidle2' }); await sleep(400)
-  await page.click('#btn-fullscreen-prompt-ok'); await sleep(250)
-  if (await page.evaluate(() => Boolean(document.fullscreenElement))) await page.evaluate(() => document.exitFullscreen()).catch(() => {})
+  await dismissEntryPrompt(page)
   const vols1 = await page.evaluate(() => ({
     music: document.getElementById('opt-music-vol')?.value,
     sfx: document.getElementById('opt-sfx-vol')?.value,
@@ -163,6 +173,7 @@ try {
   await sleep(200)
   await page.click('[data-close="modal-settings"]'); await sleep(150)
   await page.reload({ waitUntil: 'networkidle2' }); await sleep(400)
+  await dismissEntryPrompt(page)
   const vols2 = await page.evaluate(() => ({
     music: document.getElementById('opt-music-vol')?.value,
     sfx: document.getElementById('opt-sfx-vol')?.value,
@@ -172,6 +183,7 @@ try {
   check('sfx volume persists (80)', vols2.sfx === '80' && vols2.stored?.sfxVolume === 0.8, JSON.stringify(vols2))
   await page.evaluate(() => localStorage.clear())
   await page.reload({ waitUntil: 'networkidle2' }); await sleep(400)
+  await dismissEntryPrompt(page)
   const vols3 = await page.evaluate(() => ({
     music: document.getElementById('opt-music-vol')?.value,
     sfx: document.getElementById('opt-sfx-vol')?.value,
@@ -191,6 +203,7 @@ try {
   console.log('\n[12] Real game: moves, engine reply, rules intact')
   const mp3Requests = []
   page.on('request', (req) => { if (req.url().includes('/tracks/') && req.url().endsWith('.mp3')) mp3Requests.push(req.url()) })
+  await dismissEntryPrompt(page)
   await page.click('#btn-new-game'); await sleep(250)
   check('universe button hidden outside menu', await page.evaluate(() => {
     const inMenu = document.getElementById('screen-menu').classList.contains('is-active')
@@ -199,6 +212,7 @@ try {
     return !inMenu && r.width === 0
   }))
   await page.click('#btn-start-game'); await sleep(400)
+  check('no prompt on LAUNCH (entry only)', await page.evaluate(() => document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden')))
   const musicStarted = await waitFor(async () => mp3Requests.length > 0, 15000)
   check('music streams a real CDN MP3 after LAUNCH', musicStarted, mp3Requests.join(' | '))
   if (mp3Requests.length) console.log('   MP3:', mp3Requests[0])
@@ -247,9 +261,9 @@ try {
   mobile.on('pageerror', (e) => mErrors.push(e.message))
   await mobile.goto(BASE, { waitUntil: 'networkidle2' })
   await sleep(500)
-  check('mobile: fullscreen prompt visible', await mobile.evaluate(() => !document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden')))
+  check('mobile: entry prompt is the first screen (menu hidden)', await mobile.evaluate(() => !document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden') && !document.getElementById('screen-menu').classList.contains('is-active')))
+  await dismissEntryPrompt(mobile)
   await mobile.screenshot({ path: `${SHOTS}/04-mobile-menu.png` })
-  await mobile.click('#btn-fullscreen-prompt-ok'); await sleep(300)
   const mUni = await mobile.$eval('.universe-btn', (el) => {
     const r = el.getBoundingClientRect()
     const lang = document.querySelector('.lang-switch--corner').getBoundingClientRect()
@@ -259,6 +273,7 @@ try {
   check('mobile universe does not overlap language switch', !mUni.overlap && mUni.visible, JSON.stringify(mUni))
   await mobile.click('#btn-new-game'); await sleep(300)
   await mobile.click('#btn-start-game')
+  check('mobile: no prompt on entering game (entry only)', await waitFor(async () => mobile.evaluate(() => document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden')), 4000))
   const mReady = await waitFor(async () => (await mobile.$$eval('.board-pieces .piece', (n) => n.length)) === 32, 8000)
   check('mobile 32 pieces', mReady)
   const overflow = await mobile.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
@@ -284,11 +299,12 @@ try {
   await refPage.goto(BASE, { waitUntil: 'networkidle2' })
   await sleep(400)
   await refPage.evaluate(() => { document.documentElement.requestFullscreen = () => Promise.reject(new Error('NotAllowedError (simulated)')) })
+  check('prompt visible at entry before refusal', await refPage.evaluate(() => !document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden') && !document.getElementById('screen-menu').classList.contains('is-active')))
   await refPage.click('#btn-fullscreen-prompt-ok'); await sleep(600)
   check('prompt closed after refused OK', await refPage.evaluate(() => document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden')))
-  check('game/menu still works after refusal', await refPage.evaluate(() => document.getElementById('screen-menu').classList.contains('is-active')))
+  check('menu still opens after refusal (not fullscreen, not blocked)', await refPage.evaluate(() => document.getElementById('screen-menu').classList.contains('is-active') && !document.fullscreenElement))
   await refPage.reload({ waitUntil: 'networkidle2' }); await sleep(400)
-  check('no prompt loop after reload', await refPage.evaluate(() => document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden')))
+  check('prompt again on next entry after reload', await refPage.evaluate(() => !document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden')))
   await refPage.close()
 
   const realErrors = errors.filter((e) => !/favicon|manifest|Failed to load resource|ERR_|404|net::/i.test(e))

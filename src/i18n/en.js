@@ -19,8 +19,10 @@ export default {
 
   'fullscreenPrompt.title': 'FULLSCREEN MODE',
   'fullscreenPrompt.description': 'For the best gaming experience, we recommend playing in fullscreen mode.\nIt helps you focus on the game and enjoy the experience without distractions.',
-  'fullscreenPrompt.ok': 'OK',
+  'fullscreenPrompt.ok': 'Start Fullscreen',
   'fullscreenPrompt.aria': 'Fullscreen mode offer',
+  'orientation.title': 'Rotate your phone',
+  'orientation.text': 'Cosmic Chess is played in portrait. Rotate your phone upright to keep playing.',
 
   'summary.side': 'SIDE',
   'summary.time': 'TIME',
@@ -197,4 +199,21 @@ export default {
   'pwa.update': 'A new version is available.',
   'pwa.reload': 'RELOAD',
   'pwa.offlineReady': 'COSMIC CHESS is ready to play offline.',
+
+  'seo.title': 'COSMIC CHESS — Space Chess Online, Free and Offline',
+  'seo.description':
+    'Play free cosmic chess against the computer in your browser: full rules, clocks, move history and PGN export. Works offline after the first load.',
+
+  'settings.app': 'APP',
+  'install.install': 'INSTALL APP',
+  'install.installed': 'INSTALLED',
+  'install.helpTitle': 'INSTALL APP',
+  'install.helpText':
+    'In Safari, tap the Share button, then choose \"Add to Home Screen\" and confirm. Open COSMIC CHESS from the new icon on your home screen.',
+  'install.helpBrowserTitle': 'INSTALL APP',
+  'install.helpBrowserText':
+    'Open the browser menu (⋮) and choose \"Install app\" or \"Add to Home screen\". On iPhone or iPad, open this page in Safari and choose \"Add to Home Screen\".',
+  'install.gotIt': 'GOT IT',
+  'install.opened': 'App installed.',
+  'install.dismissed': 'Installation cancelled.',
 }

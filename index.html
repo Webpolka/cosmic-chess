@@ -3,19 +3,29 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="robots" content="index, follow" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="COSMIC CHESS" />
     <title>COSMIC CHESS</title>
     <script>
       // Pick the language before the UI renders, so no text flashes in the
-      // wrong language: ?lang=en/ru wins, then the stored choice, else English.
+      // wrong language: /en/ or /ru/ path segment wins, then ?lang=en/ru,
+      // then the stored choice, else English.
       // (Mirrors src/i18n/index.js detectLocale; kept tiny and synchronous.)
       ;(function () {
         var lang = null
         try {
-          var q = new URLSearchParams(location.search).get('lang')
-          if (q === 'en' || q === 'ru') lang = q
+          var seg = location.pathname.split('/').filter(Boolean).pop()
+          if (seg === 'en' || seg === 'ru') lang = seg
           else {
-            var stored = localStorage.getItem('cosmic-chess.lang')
-            if (stored === 'en' || stored === 'ru') lang = stored
+            var q = new URLSearchParams(location.search).get('lang')
+            if (q === 'en' || q === 'ru') lang = q
+            else {
+              var stored = localStorage.getItem('cosmic-chess.lang')
+              if (stored === 'en' || stored === 'ru') lang = stored
+            }
           }
           if (lang) document.documentElement.lang = lang
         } catch (e) { /* fall through to the English default */ }
@@ -33,7 +43,7 @@
 
     <div id="app" class="app">
       <!-- ============ MENU ============ -->
-      <section id="screen-menu" class="screen screen--menu is-active" data-i18n-aria-label="menu.mainAria" aria-label="Main menu">
+      <section id="screen-menu" class="screen screen--menu" data-i18n-aria-label="menu.mainAria" aria-label="Main menu">
         <a
           class="btn btn--ghost universe-btn"
           href="https://webpolka.github.io/cosmic-games/"
@@ -72,6 +82,7 @@
               CONTINUE GAME
             </button>
             <button id="btn-open-settings" class="btn btn--ghost btn--lg" type="button" data-i18n="menu.settings">SETTINGS</button>
+            <button id="btn-install" class="btn btn--ghost btn--lg" type="button" data-i18n="install.install">INSTALL APP</button>
           </div>
 
           <div id="menu-summary" class="menu-summary" aria-live="polite"></div>
@@ -247,6 +258,16 @@
     </div>
 
     <!-- ============ DIALOGS ============ -->
+    <!-- Mobile Landscape stub: fixed overlay, above every chess screen,
+         shown only when JS tags the body as mobile landscape (CSS below).
+         Kept outside the screens so menu, settings and game all cover it. -->
+    <div id="orientation-stub" class="orientation-stub" role="status" aria-live="polite">
+      <div class="orientation-stub-card">
+        <p class="orientation-stub-title" data-i18n="orientation.title">Rotate your phone</p>
+        <p class="orientation-stub-text" data-i18n="orientation.text">Cosmic Chess is played in portrait. Rotate your phone upright to keep playing.</p>
+      </div>
+    </div>
+
     <div id="modal-settings" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <div class="modal-card">
         <header class="panel-head">
@@ -279,6 +300,10 @@
               <button class="lang-btn" type="button" data-lang="en" aria-pressed="true">EN</button>
               <button class="lang-btn" type="button" data-lang="ru" aria-pressed="false">RU</button>
             </div>
+          </fieldset>
+          <fieldset class="field install-field">
+            <legend data-i18n="settings.app">APP</legend>
+            <button id="btn-install-settings" class="btn btn--ghost btn--lg btn--wide" type="button" data-i18n="install.install">INSTALL APP</button>
           </fieldset>
         </div>
         <footer class="panel-foot">
@@ -319,7 +344,7 @@
       </div>
     </div>
 
-    <!-- ============ FULLSCREEN PROMPT (first visit of this tab) ============ -->
+    <!-- ============ FULLSCREEN PROMPT (first screen, on every entry) ============ -->
     <div id="modal-fullscreen-prompt" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="fullscreen-prompt-title" data-i18n-aria-label="fullscreenPrompt.aria" aria-label="Fullscreen mode offer">
       <div class="modal-card modal-card--small fullscreen-prompt-card">
         <h2 id="fullscreen-prompt-title" data-i18n="fullscreenPrompt.title">FULLSCREEN MODE</h2>
@@ -327,6 +352,26 @@
 It helps you focus on the game and enjoy the experience without distractions.</p>
         <footer class="panel-foot panel-foot--row fullscreen-prompt-foot">
           <button id="btn-fullscreen-prompt-ok" class="btn btn--primary btn--lg btn--wide" type="button" data-i18n="fullscreenPrompt.ok">OK</button>
+        </footer>
+      </div>
+    </div>
+
+    <div id="modal-install-help" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="install-help-title">
+      <div class="modal-card modal-card--small">
+        <h2 id="install-help-title" data-i18n="install.helpTitle">INSTALL APP</h2>
+        <p class="result-reason install-help-text" data-i18n="install.helpText">Open this page in Safari, tap Share, then choose \"Add to Home Screen\".</p>
+        <footer class="panel-foot panel-foot--row">
+          <button class="btn btn--primary" type="button" data-close="modal-install-help" data-i18n="install.gotIt">GOT IT</button>
+        </footer>
+      </div>
+    </div>
+
+    <div id="modal-install-help-browser" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="install-help-browser-title">
+      <div class="modal-card modal-card--small">
+        <h2 id="install-help-browser-title" data-i18n="install.helpBrowserTitle">INSTALL APP</h2>
+        <p class="result-reason install-help-text" data-i18n="install.helpBrowserText">Open the browser menu and choose "Install app" or "Add to Home screen".</p>
+        <footer class="panel-foot panel-foot--row">
+          <button class="btn btn--primary" type="button" data-close="modal-install-help-browser" data-i18n="install.gotIt">GOT IT</button>
         </footer>
       </div>
     </div>

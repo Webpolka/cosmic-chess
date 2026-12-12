@@ -25,7 +25,9 @@ async function probe(url, viewport, shot) {
   const errs = []
   p.on('pageerror', (e) => errs.push(e.message))
   await p.goto(url, { waitUntil: 'networkidle2' })
-  await sleep(500)
+  await sleep(400)
+  // Entry gate: the prompt is the first screen — visible at boot, before the
+  // main menu. No navigation is needed to reach it.
   const info = await p.evaluate(() => {
     const m = document.getElementById('modal-fullscreen-prompt')
     const card = m.querySelector('.fullscreen-prompt-card').getBoundingClientRect()
@@ -33,6 +35,7 @@ async function probe(url, viewport, shot) {
     const ok = document.getElementById('btn-fullscreen-prompt-ok')
     return {
       visible: !m.classList.contains('is-hidden'),
+      menuActive: document.getElementById('screen-menu').classList.contains('is-active'),
       title: document.getElementById('fullscreen-prompt-title').textContent.trim(),
       description: d.textContent.trim().replace(/\s+/g, ' '),
       button: ok.textContent.trim(),
@@ -42,7 +45,8 @@ async function probe(url, viewport, shot) {
       descLines: Math.round(d.getBoundingClientRect().height / parseFloat(getComputedStyle(d).lineHeight)),
     }
   })
-  check(`${shot}: modal visible`, info.visible)
+  check(`${shot}: modal visible at boot (first screen)`, info.visible)
+  check(`${shot}: main menu hidden behind the prompt`, !info.menuActive)
   check(`${shot}: fits viewport, no h-overflow`, info.withinViewport && info.noHOverflow,
     `${info.height}px tall, ${info.descLines} lines`)
   await p.screenshot({ path: `${SHOTS}/${shot}.png` })
@@ -57,10 +61,10 @@ mEn = await probe(`${BASE}?lang=en`, { width: 390, height: 844, deviceScaleFacto
 mRu = await probe(`${BASE}?lang=ru`, { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, 'mobile-ru')
 check('EN title', en.title === 'FULLSCREEN MODE', en.title)
 check('EN description', en.description === 'For the best gaming experience, we recommend playing in fullscreen mode. It helps you focus on the game and enjoy the experience without distractions.', en.description)
-check('EN button', en.button === 'OK')
+check('EN button', en.button === 'Start Fullscreen')
 check('RU title', ru.title === 'ПОЛНОЭКРАННЫЙ РЕЖИМ', ru.title)
 check('RU description', ru.description === 'Для наилучшего игрового опыта рекомендуем играть в полноэкранном режиме. Так ничто не будет отвлекать от игры, и вы сможете полностью погрузиться в игровой процесс.', ru.description)
-check('RU button', ru.button === 'ОК')
+check('RU button', ru.button === 'Начать Fullscreen')
 check('mobile EN description matches desktop', mEn.description === en.description, JSON.stringify(mEn.description))
 check('mobile RU description matches desktop', mRu.description === ru.description)
 await browser.close()

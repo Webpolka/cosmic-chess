@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://webpolka.github.io/cosmic-chess/sitemap.xml
