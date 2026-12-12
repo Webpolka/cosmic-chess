@@ -242,6 +242,26 @@
   background: linear-gradient(180deg, rgba(11, 17, 38, 0.92), rgba(7, 11, 26, 0.99));
 }
 
+/* Settings mirrors the New Game panel: the whole card scrolls (header
+   moves with the content) while the footer with Done stays pinned. */
+#modal-settings .modal-card {
+  display: flex;
+  flex-direction: column;
+}
+
+#modal-settings .panel-foot {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  background: linear-gradient(180deg, rgba(11, 17, 38, 0.92), rgba(7, 11, 26, 0.99));
+}
+
+/* Space between the App Fullscreen switch and the Install App button,
+   matching the gap between the other Settings blocks (fieldset margin). */
+#modal-settings #btn-install-settings {
+  margin-top: 1.25rem;
+}
+
 .panel-foot--start {
   justify-content: stretch;
 }

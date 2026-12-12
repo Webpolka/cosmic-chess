@@ -344,6 +344,79 @@ try {
     settingsHead?.justify === 'space-between' && settingsHead?.align === 'center' &&
       settingsHead.titleGap < 22 && settingsHead.closeGap < 22 && settingsHead.titleDY < 12,
     JSON.stringify(settingsHead))
+  // Settings scroll like New Game: the whole card scrolls (header moves
+  // with the content) while the footer with Done stays pinned at the
+  // bottom and Done spans the full inner width symmetrically. Shrink the
+  // viewport so the card actually overflows, then scroll it to the end.
+  await page.setViewport({ width: 390, height: 520 })
+  await sleep(250)
+  const settingsScroll0 = await page.evaluate(() => {
+    const card = document.querySelector('#modal-settings .modal-card')
+    const foot = card.querySelector('.panel-foot')
+    const done = foot.querySelector('button')
+    const head = card.querySelector('.panel-head')
+    const cr = card.getBoundingClientRect()
+    const fr = foot.getBoundingClientRect()
+    const br = done.getBoundingClientRect()
+    return {
+      overflow: card.scrollHeight > card.clientHeight,
+      footPos: getComputedStyle(foot).position,
+      headTop: head.getBoundingClientRect().top,
+      footGap: cr.bottom - fr.bottom,
+      doneLeftGap: br.left - fr.left,
+      doneRightGap: fr.right - br.right,
+      doneW: Math.round(br.width),
+      footInnerW: Math.round(fr.width - (br.left - fr.left) - (fr.right - br.right)),
+      cardW: Math.round(cr.width),
+    }
+  })
+  await page.evaluate(() => {
+    const card = document.querySelector('#modal-settings .modal-card')
+    card.scrollTop = card.scrollHeight
+  })
+  await sleep(200)
+  const settingsScroll1 = await page.evaluate(() => {
+    const card = document.querySelector('#modal-settings .modal-card')
+    const foot = card.querySelector('.panel-foot')
+    const cr = card.getBoundingClientRect()
+    const fr = foot.getBoundingClientRect()
+    return {
+      scrollTop: card.scrollTop,
+      headTop: card.querySelector('.panel-head').getBoundingClientRect().top,
+      footGap: cr.bottom - fr.bottom,
+    }
+  })
+  const headMoved = Math.round(settingsScroll0.headTop - settingsScroll1.headTop)
+  check('settings footer is pinned while the header scrolls with the content',
+    settingsScroll0.overflow && settingsScroll0.footPos === 'sticky' &&
+      settingsScroll1.scrollTop > 40 && Math.abs(headMoved - settingsScroll1.scrollTop) <= 2 &&
+      Math.abs(settingsScroll1.footGap) <= 2,
+    JSON.stringify({ settingsScroll0, settingsScroll1 }))
+  check('settings Done spans the full inner width symmetrically, like New Game Done',
+    Math.abs(settingsScroll0.doneLeftGap - settingsScroll0.doneRightGap) <= 1 &&
+      settingsScroll0.doneLeftGap > 12 && settingsScroll0.doneW === settingsScroll0.footInnerW &&
+      settingsScroll0.doneW >= settingsScroll0.cardW - 80,
+    JSON.stringify(settingsScroll0))
+  await page.setViewport({ width: 1440, height: 900 })
+  await sleep(250)
+  // Space between the App Fullscreen switch and the Install App button,
+  // matching the gap between the other Settings blocks.
+  const fsInstallGap = await page.evaluate(() => {
+    const lbl = document.getElementById('opt-fullscreen')?.closest('label')?.getBoundingClientRect()
+    const inst = document.getElementById('btn-install-settings')?.getBoundingClientRect()
+    const fields = [...document.querySelectorAll('#modal-settings .field')]
+      .map((f) => f.getBoundingClientRect())
+      .sort((a, b) => a.top - b.top)
+    // At >=720px the body is two columns and the APP block sits in the
+    // second one, so compare only with blocks in the same column.
+    const sameCol = fields.filter((f) => Math.abs(f.left - fields[fields.length - 1].left) < 2)
+    const fieldGaps = sameCol.slice(1).map((f, i) => Math.round(f.top - sameCol[i].bottom))
+    return { gap: lbl && inst ? Math.round(inst.top - lbl.bottom) : null, fieldGaps }
+  })
+  check('settings: gap before Install App matches the other block gaps',
+    fsInstallGap.gap > 0 && fsInstallGap.fieldGaps.every((g) => Math.abs(g - fsInstallGap.gap) <= 4) &&
+      fsInstallGap.gap >= 12,
+    JSON.stringify(fsInstallGap))
   // App Fullscreen switch: reflects the real state and drives the same
   // controller as the top-bar button. Headless Chrome may refuse the
   // request; the switch must then stay off, never fake it on.
