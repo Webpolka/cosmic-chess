@@ -11,8 +11,8 @@
     <title>COSMIC CHESS</title>
     <script>
       // Pick the language before the UI renders, so no text flashes in the
-      // wrong language: /en/ or /ru/ path segment wins, then ?lang=en/ru,
-      // then the stored choice, else English.
+      // wrong language: /en/ or /ru/ path segment wins, then the stored
+      // choice, else English. The query string never selects a language.
       // (Mirrors src/i18n/index.js detectLocale; kept tiny and synchronous.)
       ;(function () {
         var lang = null
@@ -20,12 +20,8 @@
           var seg = location.pathname.split('/').filter(Boolean).pop()
           if (seg === 'en' || seg === 'ru') lang = seg
           else {
-            var q = new URLSearchParams(location.search).get('lang')
-            if (q === 'en' || q === 'ru') lang = q
-            else {
-              var stored = localStorage.getItem('cosmic-chess.lang')
-              if (stored === 'en' || stored === 'ru') lang = stored
-            }
+            var stored = localStorage.getItem('cosmic-chess.lang')
+            if (stored === 'en' || stored === 'ru') lang = stored
           }
           if (lang) document.documentElement.lang = lang
         } catch (e) { /* fall through to the English default */ }

@@ -243,8 +243,16 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // Everything needed to boot the game offline. Music is cached on first play
+                // Everything needed to boot the game offline. Music is cached on first play
         // (see runtimeCaching) so the first visit stays lightweight.
+        // Offline locale pages: the localized copies above are precached
+        // (en/index.html, ru/index.html), and Workbox's PrecacheRoute (with
+        // directoryIndex) matches /en/ and /ru/ navigations BEFORE the
+        // NavigationRoute below, so each language serves its own shell
+        // offline. navigateFallback to the root index.html remains only
+        // for other in-scope navigations; the root shell then resolves
+        // the stored language (or English) at boot. Manifest, scope,
+        // start_url and the precache set are intentionally unchanged.
         globPatterns: ['**/*.{js,css,html,svg,png,ico,wav,webmanifest}'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallback: 'index.html',

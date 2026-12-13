@@ -2,10 +2,12 @@
  * Tiny localization runtime.
  *
  * - English is the default; the /en/ or /ru/ path segment wins first,
- *   then `?lang=en` / `?lang=ru` in the URL, then the stored choice,
- *   else English. A valid parameter or segment is remembered as the
- *   manual choice.
+ *   then the stored choice, else English. The query string never selects
+ *   a language (no `?lang=` support).
  * - A manual choice is stored in localStorage and wins over the default.
+ * - Switching language updates the URL segment (/en/ or /ru/) through the
+ *   History API without a reload; Back/Forward (popstate) re-applies the
+ *   language of the history entry.
  * - Dictionaries are plain flat key/value maps (en.js, ru.js); adding a language
  *   means adding a dictionary here and one entry to LANGUAGES.
  * - The UI is translated declaratively through `data-i18n*` attributes, so no
@@ -46,15 +48,6 @@ export function isSupported(id) {
   return Object.prototype.hasOwnProperty.call(TRANSLATIONS, id)
 }
 
-function readUrlLocale() {
-  try {
-    const value = new URLSearchParams(window.location.search).get('lang')
-    return value && isSupported(value) ? value : null
-  } catch {
-    return null
-  }
-}
-
 function readPathLocale() {
   try {
     const segments = window.location.pathname.split('/').filter(Boolean)
@@ -65,22 +58,75 @@ function readPathLocale() {
   }
 }
 
+/** Path for `id`: current app prefix with the locale segment set to id. */
+function pathForLocale(id, pathname = window.location.pathname) {
+  const segments = pathname.split('/').filter(Boolean)
+  const last = segments[segments.length - 1]
+  if (last === 'en' || last === 'ru') segments.pop()
+  segments.push(id)
+  return `/${segments.join('/')}/`
+}
+
 /**
- * Path segment (/en/ or /ru/) > URL `?lang=` > stored manual choice > English.
- * A valid parameter is also persisted, so it behaves like a manual
- * choice for later plain visits. There is deliberately no browser-locale
- * guesswork: without a segment or parameter the stored choice (or English) is used.
+ * Absolute URL of the `id` locale page, derived from the static canonical
+ * (production origin on the deployed site) so canonical/og:url keep their
+ * production form after an in-place switch.
+ */
+function absoluteLocaleUrl(id) {
+  try {
+    const link = document.querySelector('link[rel="canonical"]')
+    if (link?.href) {
+      const url = new URL(link.href)
+      const segments = url.pathname.split('/').filter(Boolean)
+      const last = segments[segments.length - 1]
+      if (last === 'en' || last === 'ru') segments.pop()
+      segments.push(id)
+      url.pathname = `/${segments.join('/')}/`
+      url.search = ''
+      url.hash = ''
+      return url.href
+    }
+  } catch {
+    /* fall through to the current origin */
+  }
+  return new URL(pathForLocale(id), window.location.href).href
+}
+
+/**
+ * Push `next` onto history when the address does not already carry its
+ * segment. The entry being left is tagged (replaceState, no new entry)
+ * with the previous locale, so Back to a segment-less root entry still
+ * restores the language that was showing there.
+ */
+function syncLocaleUrl(next, previous) {
+  try {
+    const desired = pathForLocale(next)
+    if (window.location.pathname === desired) {
+      if (window.history.state?.locale !== next) {
+        window.history.replaceState({ locale: next }, '', window.location.href)
+      }
+      return
+    }
+    if (window.history.state?.locale !== previous) {
+      window.history.replaceState({ locale: previous }, '', window.location.href)
+    }
+    window.history.pushState({ locale: next }, '', desired)
+  } catch {
+    /* history may be unavailable; the in-place switch still applies */
+  }
+}
+
+/**
+ * Path segment (/en/ or /ru/) > stored manual choice > English.
+ * A valid segment is also persisted, so later segment-less visits (the
+ * root URL, a PWA launch) keep that choice. There is deliberately no
+ * browser-locale guesswork and no query-parameter handling.
  */
 export function detectLocale() {
   const fromPath = readPathLocale()
   if (fromPath) {
     writeStoredLocale(fromPath)
     return fromPath
-  }
-  const fromUrl = readUrlLocale()
-  if (fromUrl) {
-    writeStoredLocale(fromUrl)
-    return fromUrl
   }
   const stored = readStoredLocale()
   if (stored && isSupported(stored)) return stored
@@ -125,6 +171,15 @@ function setMeta(selector, attr, value) {
   if (el && value) el.setAttribute(attr, value)
 }
 
+// Static root canonical/og:url captured once, before any in-place switch
+// rewrites them. Back to the segment-less root restores these (x-default).
+let rootCanonical = null
+let rootOgUrl = null
+try {
+  rootCanonical = document.querySelector('link[rel="canonical"]')?.getAttribute('href') || null
+  rootOgUrl = document.querySelector('meta[property="og:url"]')?.getAttribute('content') || null
+} catch {}
+
 /**
  * Keep title/description/social tags in sync with the active language.
  * The static build already ships correct per-locale tags; this only matters
@@ -139,6 +194,32 @@ function syncDocumentMeta() {
   setMeta('meta[property="og:locale"]', 'content', currentLocale === 'ru' ? 'ru_RU' : 'en_US')
   setMeta('meta[name="twitter:title"]', 'content', t('seo.title'))
   setMeta('meta[name="twitter:description"]', 'content', description)
+  // Canonical and og:url must name the active language page after an
+  // in-place switch (the static copies already ship their own). On the
+  // segment-less root they keep the static x-default values, restored
+  // here when Back returns from a /ru/ or /en/ entry.
+  if (readPathLocale()) {
+    const localeUrl = absoluteLocaleUrl(currentLocale)
+    setMeta('link[rel="canonical"]', 'href', localeUrl)
+    setMeta('meta[property="og:url"]', 'content', localeUrl)
+  } else {
+    if (rootCanonical) setMeta('link[rel="canonical"]', 'href', rootCanonical)
+    if (rootOgUrl) setMeta('meta[property="og:url"]', 'content', rootOgUrl)
+  }
+  const ogImage = document.querySelector('meta[property="og:image"]')
+  if (ogImage?.getAttribute('content')) {
+    ogImage.setAttribute(
+      'content',
+      ogImage.getAttribute('content').replace(/og-image(?:-ru)?\.png/, currentLocale === 'ru' ? 'og-image-ru.png' : 'og-image.png'),
+    )
+  }
+  const twitterImage = document.querySelector('meta[name="twitter:image"]')
+  if (twitterImage?.getAttribute('content')) {
+    twitterImage.setAttribute(
+      'content',
+      twitterImage.getAttribute('content').replace(/og-image(?:-ru)?\.png/, currentLocale === 'ru' ? 'og-image-ru.png' : 'og-image.png'),
+    )
+  }
 }
 
 /**
@@ -167,15 +248,20 @@ export function applyTranslations(root = document) {
 }
 
 /**
- * Switch language instantly (no reload). Persists the choice by default.
+ * Switch language instantly (no reload). Persists the choice by default
+ * and, unless `push: false`, moves the address to /<id>/ via History API
+ * so URL and UI always agree. `push: false` is for popstate handling,
+ * where the address already names the target language.
  * @param {string} id
- * @param {{persist?: boolean}} [opts]
+ * @param {{persist?: boolean, push?: boolean}} [opts]
  */
-export function setLocale(id, { persist = true } = {}) {
+export function setLocale(id, { persist = true, push = true } = {}) {
   const next = typeof id === 'string' && isSupported(id) ? id : FALLBACK
+  const previous = currentLocale
   if (persist) writeStoredLocale(next)
   const changed = next !== currentLocale
   currentLocale = next
+  if (push) syncLocaleUrl(next, previous)
   applyTranslations(document)
   for (const fn of listeners) {
     try {
@@ -185,6 +271,19 @@ export function setLocale(id, { persist = true } = {}) {
     }
   }
   return changed
+}
+
+// Back/Forward: the address (or the locale tag stored on the entry when
+// the entry is the segment-less root) names the language to show. No new
+// history entry is created here.
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('popstate', (event) => {
+    const fromState = event.state?.locale
+    const target =
+      typeof fromState === 'string' && isSupported(fromState) ? fromState : detectLocale()
+    if (target !== currentLocale) setLocale(target, { persist: true, push: false })
+    else writeStoredLocale(target)
+  })
 }
 
 /** Subscribe to language changes. Returns an unsubscribe function. */

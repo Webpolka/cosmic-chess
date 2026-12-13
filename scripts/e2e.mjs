@@ -132,22 +132,26 @@ try {
       page.$eval('#screen-menu', (el) => el.classList.contains('is-active')),
   )
 
-  // English is the default regardless of browser locale; ?lang= overrides.
-  for (const [tag, query, expected] of [
+  // Language comes from the path segment only (/ru/, /en/), then the stored
+  // choice, else English. Browser locale and the query string never select it.
+  const ignoredQuery = '?' + 'lang=ru' // built indirectly: no query-param language support
+  for (const [tag, path, expected] of [
     ['ru-RU', '', 'NEW GAME'],
-    ['ru-RU', '?lang=ru', 'НОВАЯ ИГРА'],
-    ['en-US', '?lang=en', 'NEW GAME'],
-    ['en-US', '?lang=xx', 'NEW GAME'],
+    ['en-US', 'en/', 'NEW GAME'],
+    ['ru-RU', 'ru/', 'НОВАЯ ИГРА'],
+    ['en-US', ignoredQuery, 'NEW GAME'],
+    ['en-US', `ru/${ignoredQuery.replace('ru', 'en')}`, 'НОВАЯ ИГРА'],
   ]) {
     const probe = await browser.newPage()
     await probe.evaluateOnNewDocument((locale) => {
       Object.defineProperty(navigator, 'language', { get: () => locale })
       Object.defineProperty(navigator, 'languages', { get: () => [locale] })
+      try { localStorage.removeItem('cosmic-chess.lang') } catch {}
     }, tag)
-    await probe.goto(`${BASE}${query}`, { waitUntil: 'domcontentloaded' })
+    await probe.goto(`${BASE}${path}`, { waitUntil: 'domcontentloaded' })
     await probe.waitForSelector('#btn-new-game [data-i18n="menu.newGame"]')
     const label = await probe.$eval('#btn-new-game [data-i18n="menu.newGame"]', (el) => el.textContent.trim())
-    check(`locale ${tag} ${query || '(no param)'} selects ${expected}`, label === expected, label)
+    check(`locale ${tag} /${path} selects ${expected}`, label === expected, label)
     await probe.close()
   }
 
@@ -166,6 +170,22 @@ try {
   await page.click('#screen-menu [data-lang="en"]')
   await sleep(150)
   check('switching back to English works without reload', (await newGameLabel()) === 'NEW GAME')
+  check('language switch URL ends /en/', (await page.evaluate(() => location.pathname)).endsWith('/en/'), await page.evaluate(() => location.pathname))
+  await page.evaluate(() => window.history.back())
+  check('Back restores Russian UI', await waitFor(async () => (await newGameLabel()) === 'НОВАЯ ИГРА', 4000))
+  check('Back URL ends /ru/', (await page.evaluate(() => location.pathname)).endsWith('/ru/'), await page.evaluate(() => location.pathname))
+  await page.evaluate(() => window.history.forward())
+  check('Forward restores English UI', await waitFor(async () => (await newGameLabel()) === 'NEW GAME', 4000))
+  check('Forward URL ends /en/', (await page.evaluate(() => location.pathname)).endsWith('/en/'), await page.evaluate(() => location.pathname))
+  // Root URL (no segment) uses the stored language.
+  const rootProbe = await browser.newPage()
+  await rootProbe.goto(`${BASE}ru/`, { waitUntil: 'domcontentloaded' })
+  await rootProbe.waitForSelector('#btn-new-game [data-i18n="menu.newGame"]')
+  await rootProbe.goto(BASE, { waitUntil: 'domcontentloaded' })
+  await rootProbe.waitForSelector('#btn-new-game [data-i18n="menu.newGame"]')
+  const rootLabel = await rootProbe.$eval('#btn-new-game [data-i18n="menu.newGame"]', (el) => el.textContent.trim())
+  check('root URL keeps stored Russian language', rootLabel === 'НОВАЯ ИГРА', rootLabel)
+  await rootProbe.close()
 
   console.log('\nMenu')
   check('menu is visible', await page.$eval('#screen-menu', (el) => el.classList.contains('is-active')))

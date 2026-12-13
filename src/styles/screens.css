@@ -600,7 +600,10 @@ html:fullscreen .screen--game {
 }
 
 .modal-card--small .result-reason {
-  padding: 0.5rem 1.25rem 0;
+  /* Bottom padding keeps the last text line off the footer border:
+     about 18px of air above the divider, like the room the setup and
+     settings bodies leave above their pinned footers. */
+  padding: 0.5rem 1.25rem 1.15rem;
 }
 
 .modal-card--result {
@@ -615,7 +618,9 @@ html:fullscreen .screen--game {
 
 .fullscreen-prompt-description {
   margin: 0;
-  padding: 0.7rem 1.25rem 0;
+  /* Bottom padding matches the small info cards: the description stays
+     clear of the footer divider instead of touching it. */
+  padding: 0.7rem 1.25rem 1.15rem;
   color: var(--muted, #9fb3c8);
   font-size: 0.92rem;
   line-height: 1.6;
@@ -766,6 +771,9 @@ body.is-mobile-landscape .orientation-stub-text {
   border: 0;
   border-top: 1px solid rgba(110, 190, 255, 0.12);
   border-bottom: 1px solid rgba(110, 190, 255, 0.12);
+  /* Inset by the same side padding the header and footer use, with air
+     above and below, so the block frame never touches their dividers. */
+  margin: 1rem 1.15rem;
   padding: 1rem;
   font-family: var(--mono);
   font-size: 0.78rem;

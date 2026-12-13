@@ -159,3 +159,12 @@ works without extra configuration.
 
 Betafish is MIT, chess.js is BSD-2-Clause, the build tooling is MIT. Full texts
 and obligations are in `licenses/`.
+
+
+##  Удаление страого приложения
+Шаг 2. Удалим старую регистрацию Chrome
+1. Открой chrome://apps.
+2. Удали COSMIC CHESS.
+3. Открой chrome://settings/content/all.
+4. Найди webpolka.github.io.
+5. Удали данные сайта.

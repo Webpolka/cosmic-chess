@@ -56,9 +56,9 @@ async function probe(url, viewport, shot) {
 }
 let en, ru, mEn, mRu
 en = await probe(BASE, { width: 1440, height: 900 }, 'desktop-en')
-ru = await probe(`${BASE}?lang=ru`, { width: 1440, height: 900 }, 'desktop-ru')
-mEn = await probe(`${BASE}?lang=en`, { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, 'mobile-en')
-mRu = await probe(`${BASE}?lang=ru`, { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, 'mobile-ru')
+ru = await probe(`${BASE}ru/`, { width: 1440, height: 900 }, 'desktop-ru')
+mEn = await probe(`${BASE}en/`, { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, 'mobile-en')
+mRu = await probe(`${BASE}ru/`, { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, 'mobile-ru')
 check('EN title', en.title === 'FULLSCREEN MODE', en.title)
 check('EN description', en.description === 'For the best gaming experience, we recommend playing in fullscreen mode. It helps you focus on the game and enjoy the experience without distractions.', en.description)
 check('EN button', en.button === 'Start Fullscreen')
