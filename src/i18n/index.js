@@ -1,9 +1,11 @@
 /**
  * Tiny localization runtime.
  *
- * - English is the default; the /en/ or /ru/ path segment wins first,
- *   then the stored choice, else English. The query string never selects
- *   a language (no `?lang=` support).
+ * - Shared Cosmic routing (same in Cosmic Games): the /en/ or /ru/ path
+ *   segment wins first, then the stored choice (common key
+ *   `cosmic-universe-lang`, migrated from the legacy `cosmic-games-lang`
+ *   and `cosmic-chess.lang` keys), then the supported browser language,
+ *   else English. The query string never selects a language (no `?lang=`).
  * - A manual choice is stored in localStorage and wins over the default.
  * - Switching language updates the URL segment (/en/ or /ru/) through the
  *   History API without a reload; Back/Forward (popstate) re-applies the
@@ -24,21 +26,25 @@ export const LANGUAGES = [
 ]
 
 const FALLBACK = 'en'
-const STORAGE_KEY = 'cosmic-chess.lang'
-
-// Cosmic Games landing (https://webpolka.github.io/cosmic-games/) reads its
-// language only from this localStorage key on the shared webpolka.github.io
-// origin; its /ru/ and /en/ paths 404 and it ignores ?lang=. Writing the key
-// here (same origin in production) makes the landing open in the game's
-// current language; the ?lang= in the outgoing URL names it explicitly too.
-const LANDING_LANG_KEY = 'cosmic-games-lang'
+// One storage key shared by Cosmic Games and Cosmic Chess on the common
+// webpolka.github.io origin, so a choice made in either project is seen
+// by the other. The two legacy keys are read once (migration) and then
+// removed, so user settings survive the move to the shared key.
+const STORAGE_KEY = 'cosmic-universe-lang'
+const LEGACY_STORAGE_KEYS = ['cosmic-games-lang', 'cosmic-chess.lang']
 const UNIVERSE_BASE = 'https://webpolka.github.io/cosmic-games/'
 
 const listeners = new Set()
 
 function readStoredLocale() {
   try {
-    return localStorage.getItem(STORAGE_KEY)
+    const shared = localStorage.getItem(STORAGE_KEY)
+    if (shared === 'en' || shared === 'ru') return shared
+    for (const key of LEGACY_STORAGE_KEYS) {
+      const legacy = localStorage.getItem(key)
+      if (legacy === 'en' || legacy === 'ru') return legacy
+    }
+    return null
   } catch {
     return null
   }
@@ -47,22 +53,34 @@ function readStoredLocale() {
 function writeStoredLocale(id) {
   try {
     localStorage.setItem(STORAGE_KEY, id)
+    // Migration complete: drop the legacy keys so only the shared one
+    // remains as the single stored-language source.
+    for (const key of LEGACY_STORAGE_KEYS) localStorage.removeItem(key)
   } catch {
     /* storage may be unavailable (private mode) */
   }
 }
 
-function writeLandingLocale(id) {
+/** Supported browser language (`ru`/`en` prefix), or null. */
+function readBrowserLocale() {
   try {
-    localStorage.setItem(LANDING_LANG_KEY, id)
+    const list = navigator.languages?.length ? navigator.languages : [navigator.language]
+    for (const value of list) {
+      const prefix = String(value ?? '').toLowerCase().split('-')[0]
+      if (prefix === 'en' || prefix === 'ru') return prefix
+    }
   } catch {
-    /* storage may be unavailable (private mode) */
+    /* navigator may be unavailable */
   }
+  return null
 }
 
 /**
- * Cosmic Games URL carrying the game's current language (`?lang=ru|en`).
- * One builder for every exit-to-universe link, so views cannot drift.
+ * Cosmic Games URL for the language active at the moment of the call,
+ * as a path segment (`/cosmic-games/ru/` or `/cosmic-games/en/`) — the
+ * same scheme Cosmic Games itself uses. One builder for every
+ * exit-to-universe link, so views cannot drift. Any `lang` query
+ * parameter from an old template is dropped, never generated.
  * `base` defaults to the production landing; a link may pass its own
  * markup href as the base template.
  */
@@ -70,11 +88,16 @@ export function buildUniverseUrl(base = UNIVERSE_BASE) {
   const lang = isSupported(currentLocale) ? currentLocale : FALLBACK
   try {
     const url = new URL(base, window.location.href)
-    url.searchParams.set('lang', lang)
+    url.searchParams.delete('lang')
     url.hash = ''
+    const segments = url.pathname.split('/').filter(Boolean)
+    const last = segments[segments.length - 1]
+    if (last === 'en' || last === 'ru') segments.pop()
+    segments.push(lang)
+    url.pathname = `/${segments.join('/')}/`
     return url.href
   } catch {
-    return `${String(base).replace(/\?.*$/, '')}?lang=${lang}`
+    return `${String(base).replace(/\?.*$/, '')}${lang}/`
   }
 }
 
@@ -82,7 +105,7 @@ export function buildUniverseUrl(base = UNIVERSE_BASE) {
  * Bind a "back to Cosmic Games" link: keep its href rebuilt from the
  * current language at bind time, on every language change, and again in
  * the click handler (the language at the moment of the click wins). The
- * click also writes the landing's storage key. Navigation stays the
+ * click also writes the shared storage key. Navigation stays the
  * link's plain default — no preventDefault, no window.open.
  */
 export function bindUniverseLink(el) {
@@ -90,7 +113,7 @@ export function bindUniverseLink(el) {
   el.dataset.universeBound = 'true'
   const base = el.getAttribute('href') || UNIVERSE_BASE
   const refresh = () => {
-    writeLandingLocale(isSupported(currentLocale) ? currentLocale : FALLBACK)
+    writeStoredLocale(isSupported(currentLocale) ? currentLocale : FALLBACK)
     el.setAttribute('href', buildUniverseUrl(base))
   }
   refresh()
@@ -171,10 +194,12 @@ function syncLocaleUrl(next, previous) {
 }
 
 /**
- * Path segment (/en/ or /ru/) > stored manual choice > English.
- * A valid segment is also persisted, so later segment-less visits (the
- * root URL, a PWA launch) keep that choice. There is deliberately no
- * browser-locale guesswork and no query-parameter handling.
+ * Shared priority with Cosmic Games: path segment (/en/ or /ru/) >
+ * stored choice (shared `cosmic-universe-lang`, migrated from the two
+ * legacy keys) > supported browser language > English. A detected
+ * segment or migrated value is persisted to the shared key, so later
+ * segment-less visits (the root URL, a PWA launch) keep that choice.
+ * There is deliberately no query-parameter handling.
  */
 export function detectLocale() {
   const fromPath = readPathLocale()
@@ -183,8 +208,13 @@ export function detectLocale() {
     return fromPath
   }
   const stored = readStoredLocale()
-  if (stored && isSupported(stored)) return stored
-  return FALLBACK
+  if (stored && isSupported(stored)) {
+    // Rewrites a migrated legacy value under the shared key (and drops
+    // the legacy keys); a no-op value-wise when already shared.
+    writeStoredLocale(stored)
+    return stored
+  }
+  return readBrowserLocale() ?? FALLBACK
 }
 
 let currentLocale = detectLocale()
@@ -313,9 +343,6 @@ export function setLocale(id, { persist = true, push = true } = {}) {
   const next = typeof id === 'string' && isSupported(id) ? id : FALLBACK
   const previous = currentLocale
   if (persist) writeStoredLocale(next)
-  // Keep the landing's shared key in step, so returning to Cosmic Games
-  // opens in the language chosen in this game, not the entry language.
-  writeLandingLocale(next)
   const changed = next !== currentLocale
   currentLocale = next
   if (push) syncLocaleUrl(next, previous)

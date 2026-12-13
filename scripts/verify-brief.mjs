@@ -34,7 +34,7 @@ await sleep(2000)
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   headless: 'new',
-  args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'],
+  args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required', '--lang=en-US'],
 })
 
 const errors = []
@@ -68,11 +68,29 @@ try {
   await page.goto(BASE, { waitUntil: 'networkidle2' })
   await page.waitForSelector('#modal-fullscreen-prompt')
   await sleep(300)
-  check('EN by default', (await newGameLabel(page)) === 'NEW GAME')
+  // Clean settings: default follows the shared priority (no segment, no
+  // stored language -> supported browser language, else EN).
+  await page.evaluate(() => {
+    try { localStorage.clear() } catch {}
+  })
+  await page.reload({ waitUntil: 'networkidle2' })
+  await sleep(300)
+  const defLang = await page.evaluate(() => document.documentElement.lang)
+  const browserPriority = await page.evaluate(() => {
+    const c = (navigator.languages?.length ? navigator.languages : [navigator.language])
+      .map((v) => String(v ?? '').toLowerCase().split('-')[0]).find((v) => v === 'en' || v === 'ru')
+    return c ?? 'en'
+  })
+  check('default language by priority (browser)', defLang === browserPriority, `${defLang} vs ${browserPriority}`)
+  check('default label matches default language', (await newGameLabel(page)) === (defLang === 'ru' ? 'НОВАЯ ИГРА' : 'NEW GAME'))
   check('entry: prompt visible at boot, menu hidden behind it',
     await page.evaluate(() => !document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden') && !document.getElementById('screen-menu').classList.contains('is-active')))
-  check('prompt title EN', (await page.$eval('#fullscreen-prompt-title', (el) => el.textContent.trim())) === 'FULLSCREEN MODE')
-  check(' prompt OK button EN', (await page.$eval('#btn-fullscreen-prompt-ok', (el) => el.textContent.trim())) === 'Start Fullscreen')
+  check('prompt title EN', defLang === 'en'
+    ? (await page.$eval('#fullscreen-prompt-title', (el) => el.textContent.trim())) === 'FULLSCREEN MODE'
+    : (await page.$eval('#fullscreen-prompt-title', (el) => el.textContent.trim())) === 'ПОЛНОЭКРАННЫЙ РЕЖИМ')
+  check(' prompt OK button EN', defLang === 'en'
+    ? (await page.$eval('#btn-fullscreen-prompt-ok', (el) => el.textContent.trim())) === 'Start Fullscreen'
+    : (await page.$eval('#btn-fullscreen-prompt-ok', (el) => el.textContent.trim())) === 'Начать Fullscreen')
   await page.screenshot({ path: `${SHOTS}/01-first-launch-en.png` })
 
   console.log('\n[6] Entry prompt -> OK -> menu opens; no storage flag')
@@ -124,11 +142,11 @@ try {
 
   const badPage = await browser.newPage()
   await badPage.goto(BASE, { waitUntil: 'networkidle2' })
-  await badPage.evaluate(() => { try { localStorage.removeItem('cosmic-chess.lang') } catch {} })
+  await badPage.evaluate(() => { try { localStorage.setItem('cosmic-universe-lang', 'en'); localStorage.removeItem('cosmic-games-lang'); localStorage.removeItem('cosmic-chess.lang') } catch {} })
   await badPage.goto(`${BASE}?${'lang=ru'}`, { waitUntil: 'networkidle2' })
   await sleep(300)
   const badLabel = await newGameLabel(badPage)
-  check('query string is ignored (no stored language -> EN default)', badLabel === 'NEW GAME', badLabel)
+  check('query string is ignored (stored EN beats ?lang=ru; no segment)', badLabel === 'NEW GAME', badLabel)
   await badPage.close()
 
   console.log('\n[4] Live language switch without reload (game preserved)')
@@ -146,7 +164,7 @@ try {
     const lang = document.querySelector('.lang-switch--corner').getBoundingClientRect()
     return { href: el.getAttribute('href'), w: r.width, h: r.height, overlap: !(r.right <= lang.left || r.left >= lang.right || r.bottom <= lang.top || r.top >= lang.bottom), visible: getComputedStyle(el).display !== 'none' }
   })
-  check('href is portal in current language (en)', uni.href === 'https://webpolka.github.io/cosmic-games/?lang=en', uni.href)
+  check('href is portal in current language (en)', uni.href === 'https://webpolka.github.io/cosmic-games/en/', uni.href)
   check('touch target >= 44px', uni.w >= 44 && uni.h >= 44, `${uni.w}x${uni.h}`)
   check('does not overlap language switch', !uni.overlap)
   check('visible in menu', uni.visible)

@@ -61,7 +61,7 @@ await sleep(1800)
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   headless: 'new',
-  args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'],
+  args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required', '--lang=en-US'],
 })
 
 const errors = []
@@ -132,11 +132,11 @@ try {
       page.$eval('#screen-menu', (el) => el.classList.contains('is-active')),
   )
 
-  // Language comes from the path segment only (/ru/, /en/), then the stored
-  // choice, else English. Browser locale and the query string never select it.
+  // Language priority: path segment (/ru/, /en/) > stored cosmic-universe-lang
+  // > supported browser language > EN. The query string is never read.
   const ignoredQuery = '?' + 'lang=ru' // built indirectly: no query-param language support
   for (const [tag, path, expected] of [
-    ['ru-RU', '', 'NEW GAME'],
+    ['ru-RU', '', 'НОВАЯ ИГРА'], // no segment, no stored -> browser ru
     ['en-US', 'en/', 'NEW GAME'],
     ['ru-RU', 'ru/', 'НОВАЯ ИГРА'],
     ['en-US', ignoredQuery, 'NEW GAME'],
@@ -146,7 +146,7 @@ try {
     await probe.evaluateOnNewDocument((locale) => {
       Object.defineProperty(navigator, 'language', { get: () => locale })
       Object.defineProperty(navigator, 'languages', { get: () => [locale] })
-      try { localStorage.removeItem('cosmic-chess.lang') } catch {}
+      try { localStorage.removeItem('cosmic-universe-lang'); localStorage.removeItem('cosmic-chess.lang') } catch {}
     }, tag)
     await probe.goto(`${BASE}${path}`, { waitUntil: 'domcontentloaded' })
     await probe.waitForSelector('#btn-new-game [data-i18n="menu.newGame"]')

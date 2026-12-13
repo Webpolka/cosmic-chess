@@ -36,7 +36,8 @@
  *   (Chromium display-mode and iOS navigator.standalone) hide it fully
  *   with display: none, so no empty space remains where it was.
  *   No click interception exists any more. The link carries the game's
- *   current language (?lang= and the landing's shared cosmic-games-lang
+ *   current language (/cosmic-games/<lang>/ segment and the shared
+ *   cosmic-universe-lang key
  *   storage key), rebuilt at bind, on switch, and on click.
  * - RU UI switch updates document.title and meta description.
  *
@@ -218,7 +219,7 @@ try {
   const browser = await puppeteer.launch({
     executablePath: CHROME,
     headless: 'new',
-    args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'],
+    args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required', '--lang=en-US'],
   })
   const dismissEntry = async (pg) => {
     const shown = await waitFor(() => pg.evaluate(() => !document.getElementById('modal-fullscreen-prompt').classList.contains('is-hidden')), 6000)
@@ -263,7 +264,7 @@ try {
     await sleep(300)
     check('desktop: click without prompt event opens browser install instructions', await page.evaluate(() => {
       const m = document.getElementById('modal-install-help-browser')
-      return !m.classList.contains('is-hidden') && (m.textContent || '').includes('Install app')
+      return !m.classList.contains('is-hidden') && ((m.textContent || '').includes('Install app') || (m.textContent || '').includes('УСТАНОВКА ПРИЛОЖЕНИЯ'))
     }))
     await page.evaluate(() => document.querySelector('#modal-install-help-browser [data-close]')?.click())
     await sleep(200)
@@ -474,15 +475,24 @@ try {
       const b = btn.getBoundingClientRect()
       const ev = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })
       btn.dispatchEvent(ev)
+      // Expected language follows the shared priority on this segment-less
+      // root: stored choice, else supported browser language, else 'en'.
+      const stored = localStorage.getItem('cosmic-universe-lang')
+      const browserLang = (navigator.languages?.length ? navigator.languages : [navigator.language])
+        .map((v) => String(v ?? '').toLowerCase().split('-')[0])
+        .find((v) => v === 'en' || v === 'ru')
+      const expected = stored === 'en' || stored === 'ru' ? stored : (browserLang ?? 'en')
       return {
         href: btn.getAttribute('href'),
-        landingLang: localStorage.getItem('cosmic-games-lang'),
+        landingLang: localStorage.getItem('cosmic-universe-lang'),
+        expected,
+        htmlLang: document.documentElement.lang,
         visible: !btn.classList.contains('is-hidden') && getComputedStyle(btn).display !== 'none' && b.width > 0 && b.height > 0,
         defaultPrevented: ev.defaultPrevented,
         openCalls: window.__openCalls.length,
       }
     })
-    check('universe-desktop-tab: button visible with catalog href in current language (en)', uniTabState.href === 'https://webpolka.github.io/cosmic-games/?lang=en' && uniTabState.visible === true && uniTabState.landingLang === 'en', JSON.stringify(uniTabState))
+    check('universe-desktop-tab: button visible with catalog href in current language', uniTabState.href === `https://webpolka.github.io/cosmic-games/${uniTabState.expected}/` && uniTabState.visible === true && uniTabState.landingLang === uniTabState.expected && uniTabState.htmlLang === uniTabState.expected, JSON.stringify(uniTabState))
     check('universe-desktop-tab: plain same-tab default (no preventDefault, no window.open)', uniTabState.defaultPrevented === false && uniTabState.openCalls === 0, JSON.stringify(uniTabState))
     await uniTab.close()
 
@@ -495,13 +505,20 @@ try {
     const uniMobState = await uniTabMob.evaluate(() => {
       const btn = document.querySelector('.universe-btn')
       const b = btn.getBoundingClientRect()
+      const stored = localStorage.getItem('cosmic-universe-lang')
+      const browserLang = (navigator.languages?.length ? navigator.languages : [navigator.language])
+        .map((v) => String(v ?? '').toLowerCase().split('-')[0])
+        .find((v) => v === 'en' || v === 'ru')
+      const expected = stored === 'en' || stored === 'ru' ? stored : (browserLang ?? 'en')
       return {
         href: btn.getAttribute('href'),
-        landingLang: localStorage.getItem('cosmic-games-lang'),
+        landingLang: localStorage.getItem('cosmic-universe-lang'),
+        expected,
+        htmlLang: document.documentElement.lang,
         visible: !btn.classList.contains('is-hidden') && getComputedStyle(btn).display !== 'none' && b.width > 0 && b.height > 0,
       }
     })
-    check('universe-mobile-tab: button visible with catalog href in current language (en)', uniMobState.href === 'https://webpolka.github.io/cosmic-games/?lang=en' && uniMobState.visible === true && uniMobState.landingLang === 'en', JSON.stringify(uniMobState))
+    check('universe-mobile-tab: button visible with catalog href in current language', uniMobState.href === `https://webpolka.github.io/cosmic-games/${uniMobState.expected}/` && uniMobState.visible === true && uniMobState.landingLang === uniMobState.expected && uniMobState.htmlLang === uniMobState.expected, JSON.stringify(uniMobState))
     await uniTabMob.close()
 
     // Universe button in emulated standalone (Chromium display-mode):
@@ -553,7 +570,7 @@ try {
 
     // UI RU switch syncs title + meta description.
     const meta = await browser.newPage()
-    await meta.goto(`${BASE}/`, { waitUntil: 'networkidle2' })
+    await meta.goto(`${BASE}/en/`, { waitUntil: 'networkidle2' })
     await meta.evaluate(() => { try { localStorage.clear() } catch {} })
     await meta.reload({ waitUntil: 'networkidle2' })
     await dismissEntry(meta)
@@ -564,18 +581,18 @@ try {
     check('RU switch updates html lang', (await meta.$eval('html', (el) => el.lang)) === 'ru')
     const afterRuSwitch = await meta.evaluate(() => ({
       href: document.querySelector('.universe-btn')?.getAttribute('href'),
-      landingLang: localStorage.getItem('cosmic-games-lang'),
+      landingLang: localStorage.getItem('cosmic-universe-lang'),
     }))
-    check('RU switch rebuilds universe href with ?lang=ru + landing key ru', afterRuSwitch.href === 'https://webpolka.github.io/cosmic-games/?lang=ru' && afterRuSwitch.landingLang === 'ru', JSON.stringify(afterRuSwitch))
+    check('RU switch rebuilds universe href with /ru/ segment + shared key ru', afterRuSwitch.href === 'https://webpolka.github.io/cosmic-games/ru/' && afterRuSwitch.landingLang === 'ru', JSON.stringify(afterRuSwitch))
     check('RU switch URL ends /ru/', (await meta.evaluate(() => location.pathname)).endsWith('/ru/'), await meta.evaluate(() => location.pathname))
     check('RU switch updates canonical to /ru/', (await meta.$eval('link[rel="canonical"]', (el) => el.getAttribute('href') || '')).endsWith('/ru/'), await meta.$eval('link[rel="canonical"]', (el) => el.getAttribute('href')))
     check('RU switch updates og:url to /ru/', (await meta.$eval('meta[property="og:url"]', (el) => el.getAttribute('content') || '')).endsWith('/ru/'), await meta.$eval('meta[property="og:url"]', (el) => el.getAttribute('content')))
     await meta.evaluate(() => window.history.back())
     check('Back restores English html lang', await waitFor(async () => (await meta.$eval('html', (el) => el.lang)) === 'en', 4000))
     check('Back updates canonical to /', !(await meta.$eval('link[rel="canonical"]', (el) => el.getAttribute('href') || '')).endsWith('/ru/'))
-    check('Back rebuilds universe href with ?lang=en + landing key en', await waitFor(async () => {
-      const s = await meta.evaluate(() => ({ href: document.querySelector('.universe-btn')?.getAttribute('href'), landingLang: localStorage.getItem('cosmic-games-lang') }))
-      return s.href === 'https://webpolka.github.io/cosmic-games/?lang=en' && s.landingLang === 'en'
+    check('Back rebuilds universe href with /en/ segment + shared key en', await waitFor(async () => {
+      const s = await meta.evaluate(() => ({ href: document.querySelector('.universe-btn')?.getAttribute('href'), landingLang: localStorage.getItem('cosmic-universe-lang') }))
+      return s.href === 'https://webpolka.github.io/cosmic-games/en/' && s.landingLang === 'en'
     }, 4000))
     await meta.evaluate(() => window.history.forward())
     check('Forward restores Russian html lang', await waitFor(async () => (await meta.$eval('html', (el) => el.lang)) === 'ru', 4000))

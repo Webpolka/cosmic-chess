@@ -11,8 +11,10 @@
     <title>COSMIC CHESS</title>
     <script>
       // Pick the language before the UI renders, so no text flashes in the
-      // wrong language: /en/ or /ru/ path segment wins, then the stored
-      // choice, else English. The query string never selects a language.
+      // wrong language: /en/ or /ru/ path segment wins, then the shared
+      // stored choice (cosmic-universe-lang, with legacy fallbacks),
+      // then a supported browser language, else English. The query
+      // string never selects a language.
       // (Mirrors src/i18n/index.js detectLocale; kept tiny and synchronous.)
       ;(function () {
         var lang = null
@@ -20,8 +22,18 @@
           var seg = location.pathname.split('/').filter(Boolean).pop()
           if (seg === 'en' || seg === 'ru') lang = seg
           else {
-            var stored = localStorage.getItem('cosmic-chess.lang')
-            if (stored === 'en' || stored === 'ru') lang = stored
+            var keys = ['cosmic-universe-lang', 'cosmic-games-lang', 'cosmic-chess.lang']
+            for (var i = 0; i < keys.length; i++) {
+              var stored = localStorage.getItem(keys[i])
+              if (stored === 'en' || stored === 'ru') { lang = stored; break }
+            }
+            if (!lang) {
+              var prefs = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]
+              for (var j = 0; j < prefs.length; j++) {
+                var p = String(prefs[j] || '').toLowerCase().split('-')[0]
+                if (p === 'en' || p === 'ru') { lang = p; break }
+              }
+            }
           }
           if (lang) document.documentElement.lang = lang
         } catch (e) { /* fall through to the English default */ }
