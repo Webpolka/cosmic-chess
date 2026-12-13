@@ -26,6 +26,14 @@ export const LANGUAGES = [
 const FALLBACK = 'en'
 const STORAGE_KEY = 'cosmic-chess.lang'
 
+// Cosmic Games landing (https://webpolka.github.io/cosmic-games/) reads its
+// language only from this localStorage key on the shared webpolka.github.io
+// origin; its /ru/ and /en/ paths 404 and it ignores ?lang=. Writing the key
+// here (same origin in production) makes the landing open in the game's
+// current language; the ?lang= in the outgoing URL names it explicitly too.
+const LANDING_LANG_KEY = 'cosmic-games-lang'
+const UNIVERSE_BASE = 'https://webpolka.github.io/cosmic-games/'
+
 const listeners = new Set()
 
 function readStoredLocale() {
@@ -42,6 +50,52 @@ function writeStoredLocale(id) {
   } catch {
     /* storage may be unavailable (private mode) */
   }
+}
+
+function writeLandingLocale(id) {
+  try {
+    localStorage.setItem(LANDING_LANG_KEY, id)
+  } catch {
+    /* storage may be unavailable (private mode) */
+  }
+}
+
+/**
+ * Cosmic Games URL carrying the game's current language (`?lang=ru|en`).
+ * One builder for every exit-to-universe link, so views cannot drift.
+ * `base` defaults to the production landing; a link may pass its own
+ * markup href as the base template.
+ */
+export function buildUniverseUrl(base = UNIVERSE_BASE) {
+  const lang = isSupported(currentLocale) ? currentLocale : FALLBACK
+  try {
+    const url = new URL(base, window.location.href)
+    url.searchParams.set('lang', lang)
+    url.hash = ''
+    return url.href
+  } catch {
+    return `${String(base).replace(/\?.*$/, '')}?lang=${lang}`
+  }
+}
+
+/**
+ * Bind a "back to Cosmic Games" link: keep its href rebuilt from the
+ * current language at bind time, on every language change, and again in
+ * the click handler (the language at the moment of the click wins). The
+ * click also writes the landing's storage key. Navigation stays the
+ * link's plain default — no preventDefault, no window.open.
+ */
+export function bindUniverseLink(el) {
+  if (!el || el.dataset.universeBound) return
+  el.dataset.universeBound = 'true'
+  const base = el.getAttribute('href') || UNIVERSE_BASE
+  const refresh = () => {
+    writeLandingLocale(isSupported(currentLocale) ? currentLocale : FALLBACK)
+    el.setAttribute('href', buildUniverseUrl(base))
+  }
+  refresh()
+  onLocaleChange(refresh)
+  el.addEventListener('click', refresh)
 }
 
 export function isSupported(id) {
@@ -259,6 +313,9 @@ export function setLocale(id, { persist = true, push = true } = {}) {
   const next = typeof id === 'string' && isSupported(id) ? id : FALLBACK
   const previous = currentLocale
   if (persist) writeStoredLocale(next)
+  // Keep the landing's shared key in step, so returning to Cosmic Games
+  // opens in the language chosen in this game, not the entry language.
+  writeLandingLocale(next)
   const changed = next !== currentLocale
   currentLocale = next
   if (push) syncLocaleUrl(next, previous)

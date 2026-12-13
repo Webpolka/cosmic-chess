@@ -10,7 +10,7 @@ import { FullscreenController } from './ui/fullscreen.js'
 import { DIFFICULTIES, TIME_CONTROLS, difficultyById, timeControlById } from './core/options.js'
 import { registerServiceWorker } from './pwa/register.js'
 import { bindInstallPrompt, isStandalone, onInstallAvailability, requestInstall } from './pwa/install.js'
-import { applyTranslations, onLocaleChange, setLocale, t } from './i18n/index.js'
+import { applyTranslations, bindUniverseLink, onLocaleChange, setLocale, t } from './i18n/index.js'
 
 const $ = (id) => document.getElementById(id)
 
@@ -439,6 +439,9 @@ function bindLanguage() {
   for (const btn of document.querySelectorAll('[data-lang]')) {
     btn.addEventListener('click', () => setLocale(btn.dataset.lang))
   }
+  // The one exit to Cosmic Games carries the game's current language
+  // (rebuilt on switch and on click; see bindUniverseLink in i18n/index.js).
+  bindUniverseLink(document.querySelector('.universe-btn'))
   onLocaleChange(() => relocalize())
 }
 

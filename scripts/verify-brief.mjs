@@ -146,7 +146,7 @@ try {
     const lang = document.querySelector('.lang-switch--corner').getBoundingClientRect()
     return { href: el.getAttribute('href'), w: r.width, h: r.height, overlap: !(r.right <= lang.left || r.left >= lang.right || r.bottom <= lang.top || r.top >= lang.bottom), visible: getComputedStyle(el).display !== 'none' }
   })
-  check('href is portal', uni.href === 'https://webpolka.github.io/cosmic-games/', uni.href)
+  check('href is portal in current language (en)', uni.href === 'https://webpolka.github.io/cosmic-games/?lang=en', uni.href)
   check('touch target >= 44px', uni.w >= 44 && uni.h >= 44, `${uni.w}x${uni.h}`)
   check('does not overlap language switch', !uni.overlap)
   check('visible in menu', uni.visible)
